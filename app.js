@@ -24,10 +24,6 @@ const CONNECTION_GUARDED_IDS = [
   "rail-preview-btn",
   "mob-files-btn",
   "mob-preview-btn",
-  "new-pane-btn",
-  "broadcast-btn",
-  "kill-trigger-btn",
-  "profile-trigger",
 ];
 
 const el = (id) => document.getElementById(id);
@@ -45,7 +41,12 @@ const state = {
   reqId: 1,
   cwd: "",
   activeFile: "",
+  selectedProfile: "",
 };
+
+const currentOrigin = window.location.origin;
+el("cmd-local").textContent = `webterm-spy.exe --origin ${currentOrigin}`;
+el("cmd-unix").textContent = `./webterm-spy --origin ${currentOrigin}`;
 
 function readTerminalTheme() {
   const styles = getComputedStyle(document.documentElement);
@@ -53,6 +54,7 @@ function readTerminalTheme() {
     background: styles.getPropertyValue("--md-sys-color-surface-container-lowest").trim(),
     foreground: styles.getPropertyValue("--md-sys-color-on-surface").trim(),
     cursor: styles.getPropertyValue("--md-sys-color-primary").trim(),
+    selectionBackground: styles.getPropertyValue("--md-sys-color-secondary-container").trim(),
   };
 }
 
@@ -101,11 +103,14 @@ async function sendFrame(lane, sessionId, payload) {
 }
 
 function setConnectedUI(connected, label) {
-  el("status-dot").classList.toggle("is-online", connected);
-  const badge = el("host-badge");
-  badge.textContent = label;
-  badge.classList.toggle("m3-badge--primary", connected);
-  badge.classList.toggle("m3-badge--tonal", !connected);
+  el("host-pill").classList.toggle("is-online", connected);
+  el("host-badge").textContent = label;
+  el("session-bar").hidden = !connected;
+  el("header-connect-btn").hidden = !connected;
+  el("kill-trigger-btn").hidden = !connected;
+  el("launchpad").hidden = connected;
+  el("pane-grid").hidden = !connected;
+
   for (const id of CONNECTION_GUARDED_IDS) {
     el(id).disabled = !connected;
   }
@@ -115,7 +120,14 @@ async function connect(mode, endpoint, secret) {
   if (state.ws) state.ws.close();
   state.e2ee = null;
 
-  const url = new URL(endpoint);
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    M3X.toast({ message: "Invalid endpoint URL" });
+    return;
+  }
+
   if (mode === "local") {
     url.searchParams.set("token", secret);
   } else {
@@ -126,12 +138,12 @@ async function connect(mode, endpoint, secret) {
   const ws = new WebSocket(url.toString());
   ws.binaryType = "arraybuffer";
   state.ws = ws;
-  setConnectedUI(false, "Connecting...");
+  el("host-badge").textContent = "Connecting...";
 
   ws.addEventListener("open", async () => {
     try {
       if (mode === "relay") {
-        setConnectedUI(false, "E2EE Handshake...");
+        el("host-badge").textContent = "E2EE Handshake...";
         state.e2ee = await startE2EEHandshake(ws, secret.toUpperCase());
       }
       const modeLabel = mode === "relay" ? "Teleport E2EE" : "Direct Localhost";
@@ -139,7 +151,7 @@ async function connect(mode, endpoint, secret) {
       M3X.toast({ message: `Connected (${modeLabel})` });
       await sendFrame(LANE_STATS, 0, {});
     } catch (err) {
-      setConnectedUI(false, "Handshake failed");
+      setConnectedUI(false, "Offline");
       M3X.toast({ message: err.message });
       ws.close();
     }
@@ -151,38 +163,39 @@ async function connect(mode, endpoint, secret) {
       const raw = state.e2ee ? await state.e2ee.open(ev.data) : new Uint8Array(ev.data);
       handleIncomingFrame(decodeFrame(raw));
     } catch (err) {
-      setConnectedUI(false, "Crypto error");
+      setConnectedUI(false, "Offline");
       M3X.toast({ message: `Crypto error: ${err.message}` });
       ws.close();
     }
   });
 
+  ws.addEventListener("error", () => {
+    M3X.toast({ message: "Could not reach Spy agent" });
+  });
+
   ws.addEventListener("close", () => {
-    setConnectedUI(false, "Disconnected");
+    for (const id of [...state.panes.keys()]) {
+      removePane(id);
+    }
+    setConnectedUI(false, "Offline");
   });
 }
 
 function populateProfiles(profiles) {
-  const listbox = el("profile-listbox");
-  listbox.textContent = "";
-  profiles.forEach((profile, index) => {
-    const opt = M3X.el(
-      "li",
-      {
-        className: "m3-select__option",
-        role: "option",
-        "data-value": profile,
-        "aria-selected": String(index === 0),
-      },
-      [M3X.el("span", { className: "m3-select__option-text" }, [profile])]
-    );
-    listbox.appendChild(opt);
-  });
-  const select = M3X.getInstance(el("profile-select"), "select");
-  if (select) {
-    select.refresh();
-    if (profiles.length > 0) select.value = profiles[0];
+  const menu = el("profile-menu");
+  menu.textContent = "";
+  const list = profiles.length > 0 ? profiles : ["default"];
+  state.selectedProfile = list[0];
+  el("profile-label").textContent = list[0];
+
+  for (const profile of list) {
+    const item = M3X.el("button", { type: "button", className: "m3-menu__item", role: "menuitem", "data-value": profile }, [
+      M3X.el("span", { className: "m3-menu__label" }, [profile]),
+    ]);
+    menu.appendChild(item);
   }
+  const inst = M3X.getInstance(menu, "menu");
+  if (inst) inst.refresh();
 }
 
 function handleIncomingFrame(frame) {
@@ -210,7 +223,7 @@ function handleIncomingFrame(frame) {
 
   const msg = decodeJsonPayload(frame.payload);
   if (frame.lane === LANE_STATS) {
-    el("host-badge").textContent = `${msg.hostname} (${msg.os}/${msg.arch})`;
+    el("host-badge").textContent = `${msg.hostname} · ${msg.os}/${msg.arch}`;
     state.cwd = msg.home || "";
     el("cwd-input").value = state.cwd;
     populateProfiles(msg.profiles || []);
@@ -244,10 +257,9 @@ function handleIncomingFrame(frame) {
 }
 
 function spawnPane() {
-  const select = M3X.getInstance(el("profile-select"), "select");
   sendFrame(LANE_CTRL, 0, {
     op: "spawn",
-    profile: select ? select.value : "",
+    profile: state.selectedProfile,
     cwd: state.cwd,
     cols: 100,
     rows: 28,
@@ -255,14 +267,12 @@ function spawnPane() {
 }
 
 function mountPane(id, profile, pid) {
-  el("empty-state").hidden = true;
-
   const statusEl = M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal" }, ["READY"]);
   const closeBtn = M3X.el(
     "button",
     {
       type: "button",
-      className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs",
+      className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs term-pane__close",
       "aria-label": `Close pane ${id}`,
     },
     ["×"]
@@ -307,7 +317,6 @@ function removePane(id) {
   pane.adapter.dispose();
   pane.card.remove();
   state.panes.delete(id);
-  if (state.panes.size === 0) el("empty-state").hidden = false;
 }
 
 function listDir(path) {
@@ -368,15 +377,38 @@ function renderFSResponse(msg) {
   }
 }
 
-el("mode-select").addEventListener("m3:change", (ev) => {
-  el("endpoint-input").value = ev.detail.value === "local" ? DEFAULT_LOCAL_URL : DEFAULT_RELAY_URL;
-});
+function wireConnectForm(formId, endpointId, secretLabelId, closeDialog) {
+  const form = el(formId);
+  const modeInput = form.querySelector('input[name="mode"]');
+  const modeGroup = form.querySelector("[data-mode-group]");
 
-el("connect-form").addEventListener("submit", (ev) => {
-  ev.preventDefault();
-  const data = new FormData(ev.currentTarget);
-  M3X.closeDialog("#connect-dialog", "connect");
-  connect(String(data.get("mode") || "local"), String(data.get("endpoint") || "").trim(), String(data.get("secret") || "").trim());
+  modeGroup.addEventListener("m3:change", (ev) => {
+    const mode = ev.detail?.value || ev.detail?.values?.[0] || "local";
+    modeInput.value = mode;
+    el(endpointId).value = mode === "local" ? DEFAULT_LOCAL_URL : DEFAULT_RELAY_URL;
+    el(secretLabelId).textContent = mode === "local" ? "Boot token" : "6-char pair code";
+  });
+
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const data = new FormData(form);
+    if (closeDialog) M3X.closeDialog("#connect-dialog", "connect");
+    connect(
+      String(data.get("mode") || "local"),
+      String(data.get("endpoint") || "").trim(),
+      String(data.get("secret") || "").trim()
+    );
+  });
+}
+
+wireConnectForm("launchpad-form", "lp-endpoint", "lp-secret-label", false);
+wireConnectForm("connect-form", "dlg-endpoint", "dlg-secret-label", true);
+
+el("profile-menu").addEventListener("m3x:menu-select", (ev) => {
+  const val = ev.detail?.item?.dataset.value;
+  if (!val) return;
+  state.selectedProfile = val;
+  el("profile-label").textContent = val;
 });
 
 el("new-pane-btn").addEventListener("click", spawnPane);
@@ -415,6 +447,15 @@ el("confirm-kill-btn").addEventListener("click", () => {
   sendFrame(LANE_CTRL, 0, { op: "kill_agent" });
   M3X.toast({ message: "Kill signal sent to Spy agent" });
 });
+
+for (const btn of document.querySelectorAll("[data-copy-target]")) {
+  btn.addEventListener("click", async () => {
+    const target = document.querySelector(btn.dataset.copyTarget);
+    if (!target) return;
+    await navigator.clipboard.writeText(target.textContent);
+    M3X.toast({ message: "Command copied" });
+  });
+}
 
 document.addEventListener("m3-theme-controller:change", () => {
   requestAnimationFrame(() => {
