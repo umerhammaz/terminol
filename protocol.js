@@ -11,6 +11,15 @@ export const SRV_SET_PREFS = 0x32;
 
 export const FLOW_HIGH_WATER = 64 * 1024;
 export const FLOW_LOW_WATER = 16 * 1024;
+export const MIN_COLS = 20;
+export const MIN_ROWS = 5;
+
+export function clampDims(columns, rows) {
+  return {
+    columns: Math.max(MIN_COLS, Math.floor(Number(columns) || MIN_COLS)),
+    rows: Math.max(MIN_ROWS, Math.floor(Number(rows) || MIN_ROWS)),
+  };
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -41,7 +50,8 @@ export function encodeAuthToken(credential) {
 }
 
 export function encodeInitFrame(authToken, columns, rows) {
-  return encoder.encode(JSON.stringify({ AuthToken: authToken, columns, rows }));
+  const dims = clampDims(columns, rows);
+  return encoder.encode(JSON.stringify({ AuthToken: authToken, ...dims }));
 }
 
 export function encodeCommand(cmdByte, payload) {
@@ -54,7 +64,7 @@ export function encodeCommand(cmdByte, payload) {
 }
 
 export function encodeResize(columns, rows) {
-  return encodeCommand(CMD_RESIZE, JSON.stringify({ columns, rows }));
+  return encodeCommand(CMD_RESIZE, JSON.stringify(clampDims(columns, rows)));
 }
 
 export function decodeServerFrame(buffer) {
@@ -76,4 +86,25 @@ export function parseShellExit(text) {
     lastExit = match[1] !== undefined ? Number(match[1]) : 0;
   }
   return lastExit;
+}
+
+// Extracts directory changes from OSC 7, OSC 9;9, or Windows PowerShell/CMD prompts.
+export function parseCwdSignal(text) {
+  const osc = /\x1b\](?:7;file:\/\/[^/]*|9;9;)([^\x07\x1b]+)(?:\x07|\x1b\\)/g;
+  let cwd = null;
+  let match;
+  while ((match = osc.exec(text)) !== null) {
+    try {
+      cwd = decodeURIComponent(match[1]);
+    } catch {
+      cwd = match[1];
+    }
+  }
+  if (cwd) return cwd;
+
+  const psPrompt = /(?:^|[\r\n])(?:PS )?([A-Za-z]:\\[^\r\n>]*?)>/g;
+  while ((match = psPrompt.exec(text)) !== null) {
+    cwd = match[1];
+  }
+  return cwd;
 }
