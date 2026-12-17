@@ -165,6 +165,53 @@ export function makeSshAlias(name, host) {
   return `wt-${slug || "server"}`;
 }
 
+export function isPrivateLanHost(rawHost) {
+  const host = (rawHost || "").trim().toLowerCase();
+  if (!host) return false;
+  if (host.endsWith(".local")) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  return false;
+}
+
+// Detects LAN/VM IPs typed into the bridge URL box so WebTerm routes them via localhost SSH.
+export function parseLanEndpoint(rawInput) {
+  const value = (rawInput || "").trim();
+  if (!value) return null;
+  const cmdParsed = parseSshCommand(value);
+  if (cmdParsed && isPrivateLanHost(cmdParsed.host)) {
+    return { host: cmdParsed.host, user: cmdParsed.user || "", port: cmdParsed.port || 22 };
+  }
+  const stripped = value
+    .replace(/^(?:wss?|https?|ssh):\/\//i, "")
+    .replace(/\/.*$/, "");
+  const atIdx = stripped.lastIndexOf("@");
+  const user = atIdx > 0 ? stripped.slice(0, atIdx) : "";
+  const hostPort = atIdx > 0 ? stripped.slice(atIdx + 1) : stripped;
+  const [host, rawPort] = hostPort.split(":");
+  if (!isPrivateLanHost(host)) return null;
+  if (user && !SAFE_USER_RE.test(user)) return null;
+  const port = rawPort && Number(rawPort) !== 7681 ? Number(rawPort) || 22 : 22;
+  return { host, user, port };
+}
+
+export function buildPairVmCommand(session, rawPubKey) {
+  const keyMatch = (rawPubKey || "").trim().match(/^(ssh-ed25519\s+[A-Za-z0-9+/=]+)/);
+  if (!keyMatch) throw new Error("Invalid Ed25519 public key");
+  const cleanKey = keyMatch[1];
+  const host = (session.host || "").trim();
+  const user = (session.user || "").trim();
+  const port = Number(session.port) || 22;
+  if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid VM hostname or IP");
+  if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid VM username");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
+  const target = user ? `${user}@${host}` : host;
+  const portArg = port !== 22 ? ` -p ${port}` : "";
+  const remote = `mkdir -p ~/.ssh && chmod 700 ~/.ssh && (grep -qxF '${cleanKey}' ~/.ssh/authorized_keys 2>/dev/null || echo '${cleanKey}' >> ~/.ssh/authorized_keys) && chmod 600 ~/.ssh/authorized_keys && echo WT_PAIRED_OK`;
+  return `ssh -o StrictHostKeyChecking=accept-new${portArg} ${target} "${remote}"`;
+}
+
 export function buildTunnelCommand(tunnel) {
   const host = (tunnel.sshHost || "").trim();
   const user = (tunnel.sshUser || "").trim();

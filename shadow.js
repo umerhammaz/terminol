@@ -9,7 +9,7 @@ import {
   encodeInitFrame,
 } from "./protocol.js";
 import { detectShellKind, stripAnsi } from "./selftest.js";
-import { SAFE_HOST_RE, SAFE_USER_RE } from "./moba.js";
+import { SAFE_HOST_RE, SAFE_USER_RE, isPrivateLanHost } from "./moba.js";
 
 const RPC_TIMEOUT_MS = 10000;
 const MAX_INLINE_FILE_BYTES = 512 * 1024;
@@ -320,7 +320,7 @@ export function createShadowClient() {
   }
 
   // Saves .pem to ~/.ssh/webterm-keys/, locks OS permissions, and updates a managed ~/.ssh/config block.
-  async function installSshKeyAndConfig({ alias, host, user, port, jump, keyName, keyBase64 }) {
+  async function installSshKeyAndConfig({ alias, host, user, port, jump, keyName, keyBase64, identityFile }) {
     if (!alias || !SAFE_USER_RE.test(alias)) throw new Error("Invalid SSH alias");
     if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid SSH host");
     if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid SSH username");
@@ -333,6 +333,7 @@ export function createShadowClient() {
       : "";
     const cleanKeyB64 = (keyBase64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
     if (cleanKeyB64.length > MAX_PEM_BYTES * 1.4) throw new Error("Key file exceeds 32 KB limit");
+    const idFileB64 = identityFile ? toBase64Utf8(String(identityFile).replace(/[\r\n"]/g, "")) : "";
 
     const cfgLines = [`Host ${alias}`, `  HostName ${host}`];
     if (user) cfgLines.push(`  User ${user}`);
@@ -357,6 +358,9 @@ export function createShadowClient() {
           `  [IO.File]::WriteAllBytes($kp, [Convert]::FromBase64String($env:WT_KEY))`,
           `  icacls $kp /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null`,
           `  $lines.Add('  IdentityFile "' + $kp + '"')`,
+          `} elseif ('${idFileB64}') {`,
+          `  $idp = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${idFileB64}'))`,
+          `  $lines.Add('  IdentityFile "' + $idp + '"')`,
           `}`,
           `$cfg = Join-Path $sshDir 'config'`,
           `$existing = if (Test-Path $cfg) { [IO.File]::ReadAllText($cfg) } else { '' }`,
@@ -379,12 +383,15 @@ export function createShadowClient() {
         `lines = json.loads(${JSON.stringify(cfgLinesJson)})`,
         "k = os.environ.get('WT_KEY', '')",
         `kname = ${JSON.stringify(safeKeyName)}`,
+        `id_b64 = ${JSON.stringify(idFileB64)}`,
         "if k and kname:",
         "  kp = os.path.join(key_dir, kname)",
         "  if os.path.exists(kp): os.chmod(kp, 0o600); os.unlink(kp)",
         "  with open(kp, 'wb') as f: f.write(base64.b64decode(k))",
         "  os.chmod(kp, 0o400)",
         "  lines.append('  IdentityFile \"' + kp + '\"')",
+        "elif id_b64:",
+        "  lines.append('  IdentityFile \"' + base64.b64decode(id_b64).decode() + '\"')",
         "cfg = os.path.join(ssh_dir, 'config')",
         "existing = open(cfg, 'r', encoding='utf-8').read() if os.path.exists(cfg) else ''",
         `pat = re.compile(r'\\r?\\n?${startTag}.*?${endTag}\\r?\\n?', re.S)`,
@@ -402,7 +409,87 @@ export function createShadowClient() {
     return { alias };
   }
 
-  // Runs a 3-second pre-flight TCP + SSH handshake check and classifies common AWS errors.
+  // Ensures a local Ed25519 keypair exists on the host OS without exposing the private key to the browser.
+  async function ensureLocalEd25519Key() {
+    const raw = await runPayload((kind, s, e) => {
+      if (kind === "powershell") {
+        const ps = [
+          `$d = Join-Path $HOME '.ssh'; New-Item -ItemType Directory -Force -Path $d | Out-Null`,
+          `$k = Join-Path $d 'id_ed25519'`,
+          `if (-not (Test-Path "$k.pub")) {`,
+          `  Start-Process -FilePath 'ssh-keygen' -ArgumentList @('-t','ed25519','-N','""','-f',('"' + $k + '"'),'-q') -NoNewWindow -Wait`,
+          `}`,
+          `$pub = ([IO.File]::ReadAllText("$k.pub")).Trim()`,
+          `$b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((@{ pubKey = $pub; keyPath = $k } | ConvertTo-Json -Compress)))`,
+          `Write-Output ('${s}' + $b + '${e}')`,
+        ].join("\n");
+        return runScript(kind, ps, "");
+      }
+      const py = [
+        "import os, subprocess, json, base64",
+        "d = os.path.expanduser('~/.ssh'); os.makedirs(d, mode=0o700, exist_ok=True)",
+        "k = os.path.join(d, 'id_ed25519')",
+        "if not os.path.exists(k + '.pub'): subprocess.run(['ssh-keygen', '-t', 'ed25519', '-N', '', '-f', k, '-q'], check=True)",
+        "pub = open(k + '.pub', 'r', encoding='utf-8').read().strip()",
+        `print('${s}' + base64.b64encode(json.dumps({'pubKey': pub, 'keyPath': k}).encode()).decode() + '${e}')`,
+      ].join("\n");
+      return runScript(kind, "", py);
+    }, 10000);
+    return JSON.parse(fromBase64Utf8(raw));
+  }
+
+  // Passively discovers running VirtualBox VMs and WSL distros without active network scanning.
+  async function discoverLocalVms() {
+    const raw = await runPayload((kind, s, e) => {
+      if (kind === "powershell") {
+        const ps = [
+          `$found = [Collections.Generic.List[object]]::new()`,
+          `$vb = (Get-Command VBoxManage -EA SilentlyContinue).Source`,
+          `if (-not $vb) { $p = Join-Path $env:ProgramFiles 'Oracle\\VirtualBox\\VBoxManage.exe'; if (Test-Path $p) { $vb = $p } }`,
+          `if ($vb) {`,
+          `  foreach ($line in (& $vb list runningvms 2>$null)) {`,
+          `    if ($line -match '^"(.+?)"\\s+\\{([^}]+)\\}') {`,
+          `      $nm = $Matches[1]; $uid = $Matches[2]; $ip = ''`,
+          `      $gp = (& $vb guestproperty get $uid '/VirtualBox/GuestInfo/Net/0/V4/IP' 2>$null | Out-String)`,
+          `      if ($gp -match 'Value:\\s*([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)') { $ip = $Matches[1] }`,
+          `      $found.Add(@{ name = $nm; protocol = 'ssh'; host = $ip; distro = ''; source = 'VirtualBox' })`,
+          `    }`,
+          `  }`,
+          `}`,
+          `if (Get-Command wsl.exe -EA SilentlyContinue) {`,
+          `  foreach ($w in (& wsl.exe -l -q 2>$null)) {`,
+          `    $d = ($w -replace '\\x00','').Trim()`,
+          `    if ($d) { $found.Add(@{ name = "WSL $d"; protocol = 'wsl'; host = ''; distro = $d; source = 'WSL' }) }`,
+          `  }`,
+          `}`,
+          `$json = ConvertTo-Json -InputObject @($found) -Compress -Depth 3`,
+          `$b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))`,
+          `Write-Output ('${s}' + $b + '${e}')`,
+        ].join("\n");
+        return runScript(kind, ps, "");
+      }
+      const py = [
+        "import shutil, subprocess, re, json, base64",
+        "found = []",
+        "vb = shutil.which('VBoxManage')",
+        "if vb:",
+        "  out = subprocess.run([vb, 'list', 'runningvms'], capture_output=True, text=True).stdout",
+        "  for line in out.splitlines():",
+        "    m = re.match(r'^\"(.+?)\"\\s+\\{([^}]+)\\}', line)",
+        "    if m:",
+        "      nm, uid = m.group(1), m.group(2); ip = ''",
+        "      gp = subprocess.run([vb, 'guestproperty', 'get', uid, '/VirtualBox/GuestInfo/Net/0/V4/IP'], capture_output=True, text=True).stdout",
+        "      mi = re.search(r'Value:\\s*(\\d+\\.\\d+\\.\\d+\\.\\d+)', gp)",
+        "      if mi: ip = mi.group(1)",
+        "      found.append({'name': nm, 'protocol': 'ssh', 'host': ip, 'distro': '', 'source': 'VirtualBox'})",
+        `print('${s}' + base64.b64encode(json.dumps(found).encode()).decode() + '${e}')`,
+      ].join("\n");
+      return runScript(kind, "", py);
+    }, 10000);
+    return JSON.parse(fromBase64Utf8(raw));
+  }
+
+  // Runs a 3-second pre-flight TCP (RST vs Timeout) + SSH handshake check for both AWS and LAN VMs.
   async function diagnoseSsh({ alias, host, user, port }) {
     const target = alias && SAFE_USER_RE.test(alias)
       ? alias
@@ -410,20 +497,28 @@ export function createShadowClient() {
     if (!target) throw new Error("Server host or alias is required");
     const numPort = Number(port) || 22;
     const checkHost = host && SAFE_HOST_RE.test(host) ? host : "";
+    const isLan = isPrivateLanHost(checkHost);
     const portArg = !alias && numPort !== 22 ? ` -p ${numPort}` : "";
 
     const raw = await runPayload((kind, s, e) => {
       if (kind === "powershell") {
         const ps = [
-          `$res = @{ ok = $false; code = 'UNKNOWN'; detail = ''; ip = ''; fp = ''; keyLine = '' }`,
+          `$res = @{ ok = $false; code = 'UNKNOWN'; detail = ''; ip = ''; fp = ''; keyLine = ''; isLan = ${isLan ? "$true" : "$false"} }`,
           `if ('${checkHost}') {`,
           `  $c = New-Object Net.Sockets.TcpClient`,
           `  $ar = $c.BeginConnect('${checkHost}', ${numPort}, $null, $null)`,
-          `  $open = $ar.AsyncWaitHandle.WaitOne(3000, $false) -and $c.Connected`,
+          `  $wait = $ar.AsyncWaitHandle.WaitOne(3000, $false)`,
+          `  $open = $false; $refused = $false`,
+          `  if ($wait) {`,
+          `    try { $c.EndConnect($ar); $open = $true } catch {`,
+          `      $ec = if ($_.Exception.InnerException) { $_.Exception.InnerException.ErrorCode } else { $_.Exception.ErrorCode }`,
+          `      if ($ec -eq 10061) { $refused = $true }`,
+          `    }`,
+          `  }`,
           `  $c.Close()`,
           `  if (-not $open) {`,
-          `    $res.code = 'PORT_BLOCKED'`,
-          `    try { $res.ip = (Invoke-RestMethod 'https://checkip.amazonaws.com' -TimeoutSec 2).Trim() } catch {}`,
+          `    $res.code = if ($refused) { 'PORT_REFUSED' } else { 'PORT_BLOCKED' }`,
+          `    if (-not $refused -and -not $res.isLan) { try { $res.ip = (Invoke-RestMethod 'https://checkip.amazonaws.com' -TimeoutSec 2).Trim() } catch {} }`,
           `    $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($res | ConvertTo-Json -Compress)))`,
           `    Write-Output ('${s}' + $b + '${e}'); return`,
           `  }`,
@@ -450,16 +545,21 @@ export function createShadowClient() {
 
       const py = [
         "import socket, subprocess, json, base64, urllib.request",
-        "res = {'ok': False, 'code': 'UNKNOWN', 'detail': '', 'ip': '', 'fp': '', 'keyLine': ''}",
+        `is_lan = ${isLan ? "True" : "False"}`,
+        "res = {'ok': False, 'code': 'UNKNOWN', 'detail': '', 'ip': '', 'fp': '', 'keyLine': '', 'isLan': is_lan}",
         `ch = ${JSON.stringify(checkHost)}`,
         `port = ${numPort}`,
         "if ch:",
         "  try:",
         "    s_tcp = socket.create_connection((ch, port), timeout=3); s_tcp.close()",
+        "  except ConnectionRefusedError:",
+        "    res['code'] = 'PORT_REFUSED'",
+        `    print('${s}' + base64.b64encode(json.dumps(res).encode()).decode() + '${e}'); raise SystemExit(0)`,
         "  except Exception:",
         "    res['code'] = 'PORT_BLOCKED'",
-        "    try: res['ip'] = urllib.request.urlopen('https://checkip.amazonaws.com', timeout=2).read().decode().strip()",
-        "    except Exception: pass",
+        "    if not is_lan:",
+        "      try: res['ip'] = urllib.request.urlopen('https://checkip.amazonaws.com', timeout=2).read().decode().strip()",
+        "      except Exception: pass",
         `    print('${s}' + base64.b64encode(json.dumps(res).encode()).decode() + '${e}'); raise SystemExit(0)`,
         `cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'StrictHostKeyChecking=yes']`,
         !alias && numPort !== 22 ? `cmd += ['-p', '${numPort}']` : "pass",
@@ -538,6 +638,8 @@ export function createShadowClient() {
     writeRemoteFileText,
     writeRemoteFileBase64,
     installSshKeyAndConfig,
+    ensureLocalEd25519Key,
+    discoverLocalVms,
     diagnoseSsh,
     trustHostKey,
     runNetTool,

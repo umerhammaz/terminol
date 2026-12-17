@@ -184,10 +184,11 @@
                   <div class="m3-text-field__container">
                     <div class="m3-text-field__field">
                       <input class="m3-text-field__input" id="lp-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
-                      <label class="m3-text-field__label" for="lp-endpoint">Terminal Bridge URL</label>
+                      <label class="m3-text-field__label" for="lp-endpoint">Bridge URL or LAN VM IP (e.g. 192.168.10.12)</label>
                     </div>
                   </div>
                 </div>
+                <p id="lp-lan-hint" class="m3-body-small term-muted" hidden></p>
 
                 <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
                   <div class="m3-text-field__container">
@@ -484,6 +485,20 @@
           </div>
         </div>
       </div>
+      <div id="preview-vm-bar" class="m3-row m3-row--tight">
+        <select id="preview-vm-select" class="term-select" aria-label="VM or SSH server to forward from"></select>
+        <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
+          <div class="m3-text-field__container">
+            <div class="m3-text-field__field">
+              <input class="m3-text-field__input" id="preview-vm-port" type="number" value="3000" min="1" max="65535" placeholder=" " />
+              <label class="m3-text-field__label" for="preview-vm-port">VM Port</label>
+            </div>
+          </div>
+        </div>
+        <button type="button" id="preview-forward-btn" class="m3-button m3-button--tonal">
+          <span class="m3-button__label">Forward &amp; Load</span>
+        </button>
+      </div>
       <iframe id="preview-frame" class="term-preview-frame" title="Localhost preview"></iframe>
     </div>
   </dialog>
@@ -500,9 +515,19 @@
       <div class="m3-sheet__body m3-stack">
         <div class="m3-row m3-row--between">
           <span id="vault-pill" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Vault: Off</span>
-          <button type="button" class="m3-button m3-button--outlined m3-button--xs" data-m3-dialog-open="#vault-dialog">
-            <span class="m3-button__label">Vault</span>
-          </button>
+          <div class="term-session-bar__group">
+            <button type="button" id="find-vms-btn" class="m3-button m3-button--tonal m3-button--xs">
+              <span class="m3-button__label">Find VMs</span>
+            </button>
+            <button type="button" class="m3-button m3-button--outlined m3-button--xs" data-m3-dialog-open="#vault-dialog">
+              <span class="m3-button__label">Vault</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="discovered-vms-wrap" class="m3-stack m3-stack--tight" hidden>
+          <span class="m3-label-medium term-folder-title">Detected Local VMs</span>
+          <ul id="discovered-vms-list" class="m3-list m3-list--segmented" role="list" aria-label="Detected local VMs"></ul>
         </div>
 
         <div id="doctor-banner" class="term-doctor" role="status" hidden>
@@ -511,6 +536,12 @@
             <button type="button" id="doctor-close-btn" class="m3-icon-button m3-icon-button--standard m3-icon-button--xs" aria-label="Dismiss diagnosis">×</button>
           </div>
           <p id="doctor-msg" class="m3-body-small"></p>
+          <div id="doctor-cmd-wrap" class="term-snippet" hidden>
+            <code id="doctor-cmd" class="term-code"></code>
+            <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#doctor-cmd">
+              <span class="m3-button__label">Copy</span>
+            </button>
+          </div>
         </div>
 
         <div id="sessions-tree" class="m3-stack m3-stack--tight"></div>
@@ -544,6 +575,7 @@
 
                 <div id="sess-cloud-only" class="m3-stack m3-stack--tight">
                   <div id="aws-os-chips" class="term-chip-row" role="group" aria-label="Cloud OS username presets">
+                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ubuntu" data-vm-preset="1"><span class="m3-chip__label">Ubuntu VM</span></button>
                     <button type="button" class="m3-chip m3-chip--assist" data-os-user="ubuntu"><span class="m3-chip__label">AWS Ubuntu</span></button>
                     <button type="button" class="m3-chip m3-chip--assist" data-os-user="ec2-user"><span class="m3-chip__label">Amazon Linux</span></button>
                     <button type="button" class="m3-chip m3-chip--assist" data-os-user="admin"><span class="m3-chip__label">Debian</span></button>

@@ -25,13 +25,16 @@ import { detectShellKind, getCheckDefinitions, runSelfTestSuite } from "./selfte
 import {
   DEFAULT_SESSIONS,
   DEFAULT_SNIPPETS,
+  buildPairVmCommand,
   buildSessionCommand,
   createSyntaxHighlighter,
   createTranscript,
   createTunnelManager,
   downloadTextFile,
+  isPrivateLanHost,
   makeSshAlias,
   normalizeVncUrl,
+  parseLanEndpoint,
   parseSshCommand,
   readStore,
   writeStore,
@@ -56,6 +59,8 @@ const MACROS_KEY = "webterm.macros.v1";
 const TUNNELS_KEY = "webterm.tunnels.v1";
 const MONITOR_INTERVAL_MS = 3500;
 const SESSION_CMD_DELAY_MS = 380;
+const PREVIEW_TUNNEL_ID = "__preview__";
+const PREVIEW_BOOT_DELAY_MS = 1100;
 const NOVNC_RFB_CDN = "https://cdn.jsdelivr.net/npm/@novnc/novnc@1.5.0/lib/rfb.js";
 const PLAINTEXT_KEYS = [SESSIONS_KEY, SNIPPETS_KEY, MACROS_KEY, TUNNELS_KEY];
 
@@ -333,10 +338,10 @@ function openHost(rawEndpoint, credential, initialSession = null) {
   spawnPane(initialSession);
 }
 
-function spawnPane(session = null) {
+function spawnPane(session = null, overrideCmd = "") {
   if (!state.wsUrl) return;
-  let bootCmd = "";
-  if (session) {
+  let bootCmd = overrideCmd;
+  if (!bootCmd && session) {
     try {
       bootCmd = buildSessionCommand(session);
     } catch (err) {
@@ -549,7 +554,7 @@ function disconnectAll(notify = true) {
   if (notify) M3X.toast({ message: "Disconnected" });
 }
 
-function showDoctor(status, message) {
+function showDoctor(status, message, copyCmd = "") {
   const banner = el("doctor-banner");
   const badge = el("doctor-badge");
   badge.classList.remove("term-check-badge--pass", "term-check-badge--fail", "m3-badge--tonal");
@@ -564,6 +569,13 @@ function showDoctor(status, message) {
     badge.classList.add("m3-badge--tonal");
   }
   el("doctor-msg").textContent = message;
+  const cmdWrap = el("doctor-cmd-wrap");
+  if (copyCmd) {
+    el("doctor-cmd").textContent = copyCmd;
+    cmdWrap.hidden = false;
+  } else {
+    cmdWrap.hidden = true;
+  }
   banner.hidden = false;
 }
 
@@ -580,13 +592,24 @@ async function runAwsDoctor(sess) {
       user: sess.user,
       port: sess.port,
     });
+    const port = sess.port || 22;
+    const isLan = res.isLan || isPrivateLanHost(sess.host);
     if (res.ok) {
       showDoctor("pass", `Connected cleanly to ${sess.name}! Shell, Remote SFTP, and Tunnels are ready.`);
       return;
     }
+    if (res.code === "PORT_REFUSED") {
+      const bootCmd = `sudo apt update && sudo apt install -y openssh-server && sudo ufw allow ${port}`;
+      showDoctor("fail", `${sess.host} is reachable, but SSH (port ${port}) is off. Run inside Ubuntu:`, bootCmd);
+      return;
+    }
     if (res.code === "PORT_BLOCKED") {
+      if (isLan) {
+        showDoctor("fail", `Windows cannot reach ${sess.host}:${port}. In VirtualBox → Settings → Network, switch to Bridged Adapter (or add NAT Port Forwarding 127.0.0.1:2222 → 22).`);
+        return;
+      }
       const ipNote = res.ip ? ` from your IP (${res.ip})` : "";
-      showDoctor("fail", `Port ${sess.port || 22} is blocked — open AWS Security Group Inbound TCP ${sess.port || 22}${ipNote}.`);
+      showDoctor("fail", `Port ${port} is blocked — open AWS Security Group Inbound TCP ${port}${ipNote}.`);
       return;
     }
     if (res.code === "HOST_KEY" && res.keyLine) {
@@ -597,6 +620,10 @@ async function runAwsDoctor(sess) {
       return;
     }
     if (res.code === "AUTH_DENIED") {
+      if (isLan) {
+        showDoctor("fail", `SSH is live on ${sess.host}! Click Pair on this VM to enter your password once and unlock passwordless Shell, SFTP Files, and Tunnels.`);
+        return;
+      }
       const u = sess.user || "default user";
       showDoctor("fail", `Key rejected for "${u}" — try switching username (ubuntu / ec2-user) or re-dropping your .pem key.`);
       return;
@@ -604,6 +631,115 @@ async function runAwsDoctor(sess) {
     showDoctor("fail", res.detail || "Unable to reach server.");
   } catch (err) {
     showDoctor("fail", err.message);
+  }
+}
+
+async function pairVmSession(sess) {
+  if (!shadow.isConnected()) {
+    M3X.toast({ message: "Connect to your local terminal bridge first" });
+    return;
+  }
+  showDoctor("run", `Preparing Ed25519 key for ${sess.name}...`);
+  try {
+    const { pubKey, keyPath } = await shadow.ensureLocalEd25519Key();
+    const alias = sess.alias || makeSshAlias(sess.name, sess.host);
+    await shadow.installSshKeyAndConfig({
+      alias,
+      host: sess.host,
+      user: sess.user,
+      port: sess.port,
+      jump: sess.jump,
+      identityFile: keyPath,
+    });
+    sess.alias = alias;
+    sess.keyName = "id_ed25519";
+    persistWorkspace(SESSIONS_KEY, state.sessions);
+    renderSessions();
+
+    const pairCmd = buildPairVmCommand(sess, pubKey);
+    M3X.closeSheet("#sessions-sheet");
+    spawnPane({ ...sess, name: `Pair · ${sess.name}` }, pairCmd);
+    M3X.toast({ message: "Enter your VM password once — pairing completes automatically" });
+  } catch (err) {
+    showDoctor("fail", `Pairing failed: ${err.message}`);
+  }
+}
+
+async function discoverAndRenderVms() {
+  if (!shadow.isConnected()) {
+    M3X.toast({ message: "Connect to your local terminal bridge first" });
+    return;
+  }
+  const btn = el("find-vms-btn");
+  btn.disabled = true;
+  try {
+    const vms = await shadow.discoverLocalVms();
+    const wrap = el("discovered-vms-wrap");
+    const list = el("discovered-vms-list");
+    list.textContent = "";
+    if (!vms.length) {
+      wrap.hidden = true;
+      M3X.toast({ message: "No running VirtualBox VMs or WSL distros found" });
+      return;
+    }
+    for (const vm of vms) {
+      const sub = vm.protocol === "wsl"
+        ? `WSL distro · ${vm.distro}`
+        : `${vm.source} · ${vm.host || "IP not reported (add Guest Additions or enter IP)"}`;
+      const btnRow = M3X.el("button", { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" }, [
+        M3X.el("span", { className: "m3-list-item__content" }, [
+          M3X.el("span", { className: "m3-list-item__headline" }, [vm.name]),
+          M3X.el("span", { className: "m3-list-item__supporting" }, [sub]),
+        ]),
+        M3X.el("span", { className: "m3-list-item__trailing" }, [
+          M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal" }, ["+ Add"]),
+        ]),
+      ]);
+      btnRow.addEventListener("click", () => {
+        if (vm.protocol === "wsl") {
+          state.sessions.push({
+            id: `s-${Date.now()}`,
+            protocol: "wsl",
+            folder: "Local VMs",
+            name: vm.name,
+            distro: vm.distro,
+          });
+          persistWorkspace(SESSIONS_KEY, state.sessions);
+          renderSessions();
+          M3X.toast({ message: `Added ${vm.name}` });
+          return;
+        }
+        el("sess-name").value = vm.name;
+        el("sess-host").value = vm.host || "";
+        el("sess-folder").value = "Local VMs";
+        el("sess-advanced").open = true;
+        el("session-form").closest("details").open = true;
+        el("sess-user").focus();
+        M3X.toast({ message: `Filled ${vm.name} — enter Ubuntu username and click Save` });
+      });
+      list.appendChild(M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [btnRow]));
+    }
+    wrap.hidden = false;
+    M3X.init(list);
+  } catch (err) {
+    M3X.toast({ message: `VM lookup failed: ${err.message}` });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function populatePreviewVmSelect() {
+  const sel = el("preview-vm-select");
+  sel.textContent = "";
+  const sshList = state.sessions.filter((s) => s.protocol === "ssh" && (s.alias || s.host));
+  if (!sshList.length) {
+    sel.appendChild(M3X.el("option", { value: "" }, ["No SSH / VM sessions saved"]));
+    el("preview-forward-btn").disabled = true;
+    return;
+  }
+  el("preview-forward-btn").disabled = !state.wsUrl;
+  for (const s of sshList) {
+    sel.appendChild(M3X.el("option", { value: s.id }, [`${s.name} (${s.host})`]));
   }
 }
 
@@ -665,6 +801,9 @@ function renderSessions() {
           return b;
         };
         actions.push(makeMicro("Test", `Test ${sess.name}`, () => runAwsDoctor(sess)));
+        if (isPrivateLanHost(sess.host) && !sess.keyName) {
+          actions.push(makeMicro("Pair", `Pair Ed25519 key with ${sess.name}`, () => pairVmSession(sess)));
+        }
         actions.push(makeMicro("Files", `Browse SFTP files on ${sess.name}`, () => openSessionFiles(sess)));
         actions.push(makeMicro("Tun", `Create SSH tunnel via ${sess.name}`, () => openSessionTunnel(sess)));
       }
@@ -1091,8 +1230,36 @@ function wireConnectForm(formId, endpointId, closeDialog) {
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const data = new FormData(form);
+    const rawEndpoint = String(data.get("endpoint") || "");
+    const secret = String(data.get("secret") || "");
     if (closeDialog) M3X.closeDialog("#connect-dialog", "connect");
-    openHost(String(data.get("endpoint") || ""), String(data.get("secret") || ""));
+
+    const lanVm = modeInput.value === "local" ? parseLanEndpoint(rawEndpoint) : null;
+    if (lanVm) {
+      let existing = state.sessions.find((s) => s.protocol === "ssh" && s.host === lanVm.host);
+      if (!existing) {
+        existing = {
+          id: `s-${Date.now()}`,
+          protocol: "ssh",
+          folder: "Local VMs",
+          name: `VM ${lanVm.host}`,
+          host: lanVm.host,
+          port: lanVm.port,
+          user: lanVm.user,
+          jump: "",
+          alias: "",
+          keyName: "",
+        };
+        state.sessions.push(existing);
+        persistWorkspace(SESSIONS_KEY, state.sessions);
+        renderSessions();
+      }
+      M3X.toast({ message: `Routing ${lanVm.host} via local bridge (127.0.0.1:7681)` });
+      openHost(DEFAULT_LOCAL_URL, secret, existing);
+      return;
+    }
+
+    openHost(rawEndpoint, secret);
   });
 }
 
@@ -1160,9 +1327,26 @@ el("sess-host").addEventListener("input", () => {
   M3X.toast({ message: `Extracted ${parsed.user ? `${parsed.user}@` : ""}${parsed.host}` });
 });
 
+el("lp-endpoint").addEventListener("input", () => {
+  const hint = el("lp-lan-hint");
+  const lan = parseLanEndpoint(el("lp-endpoint").value);
+  if (lan) {
+    hint.textContent = `LAN VM detected (${lan.host}) — Connect will route through your local 127.0.0.1:7681 bridge via SSH.`;
+    hint.hidden = false;
+  } else {
+    hint.hidden = true;
+  }
+});
+
+el("find-vms-btn").addEventListener("click", discoverAndRenderVms);
+
 for (const chip of el("aws-os-chips").querySelectorAll("[data-os-user]")) {
   chip.addEventListener("click", () => {
     el("sess-user").value = chip.dataset.osUser;
+    if (chip.dataset.vmPreset) {
+      el("sess-folder").value = "Local VMs";
+      el("sess-advanced").open = true;
+    }
     M3X.toast({ message: `Username set to ${chip.dataset.osUser}` });
   });
 }
@@ -1406,6 +1590,46 @@ el("snippet-form").addEventListener("submit", (ev) => {
   renderSnippets();
   ev.currentTarget.reset();
   M3X.toast({ message: `Saved "${name}"` });
+});
+
+el("preview-dialog").addEventListener("m3x:dialog-open", populatePreviewVmSelect);
+el("preview-dialog").addEventListener("m3x:dialog-close", () => tunnelMgr.stop(PREVIEW_TUNNEL_ID));
+
+el("preview-forward-btn").addEventListener("click", () => {
+  const sess = state.sessions.find((s) => s.id === el("preview-vm-select").value);
+  const port = Number(el("preview-vm-port").value);
+  if (!sess) {
+    M3X.toast({ message: "Add a VM or SSH session first" });
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    M3X.toast({ message: "Enter a valid port (1–65535)" });
+    return;
+  }
+  try {
+    tunnelMgr.start(
+      {
+        id: PREVIEW_TUNNEL_ID,
+        type: "L",
+        sshHost: sess.alias || sess.host,
+        sshUser: sess.alias ? "" : (sess.user || ""),
+        sshPort: sess.port || 22,
+        localPort: port,
+        remoteHost: "127.0.0.1",
+        remotePort: port,
+      },
+      state.wsUrl,
+      state.authToken
+    );
+    const localUrl = `http://127.0.0.1:${port}/`;
+    el("preview-url").value = localUrl;
+    M3X.toast({ message: `Forwarding ${sess.name}:${port} → ${localUrl}` });
+    setTimeout(() => {
+      el("preview-frame").src = localUrl;
+    }, PREVIEW_BOOT_DELAY_MS);
+  } catch (err) {
+    M3X.toast({ message: err.message });
+  }
 });
 
 el("preview-go-btn").addEventListener("click", () => {
