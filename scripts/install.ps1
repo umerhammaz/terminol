@@ -1,21 +1,16 @@
 param(
   [int]$Port = 7681,
-  [string]$Shell = "powershell.exe",
+  [string]$Shell = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
   [string]$Credential = "",
   [switch]$Tunnel
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Get-Command ttyd -ErrorAction SilentlyContinue)) {
-  winget install -e --id tsl0922.ttyd --accept-source-agreements --accept-package-agreements
+$TtydBin = Join-Path $HOME "ttyd.exe"
+if (-not (Test-Path $TtydBin)) {
+  Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.win32.exe" -OutFile $TtydBin
 }
-
-if ($Tunnel -and -not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
-  winget install -e --id Cloudflare.cloudflared --accept-source-agreements --accept-package-agreements
-}
-
-$env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 
 $TtydArgs = @("-W", "-i", "127.0.0.1", "-p", "$Port")
 if ($Credential -ne "") {
@@ -24,8 +19,12 @@ if ($Credential -ne "") {
 $TtydArgs += $Shell
 
 if ($Tunnel) {
-  Start-Process -NoNewWindow -FilePath "ttyd" -ArgumentList $TtydArgs
-  cloudflared tunnel --url "http://127.0.0.1:$Port"
+  $CfBin = Join-Path $HOME "cloudflared.exe"
+  if (-not (Test-Path $CfBin)) {
+    Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile $CfBin
+  }
+  Start-Process -NoNewWindow -FilePath $TtydBin -ArgumentList $TtydArgs
+  & $CfBin tunnel --url "http://127.0.0.1:$Port"
 } else {
-  & ttyd @TtydArgs
+  & $TtydBin @TtydArgs
 }

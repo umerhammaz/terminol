@@ -35,6 +35,14 @@
             </button>
           </li>
           <li>
+            <button type="button" id="rail-selftest-btn" class="m3-navigation-rail__item" data-value="selftest" data-m3-sheet-open="#selftest-sheet" disabled>
+              <span class="m3-navigation-rail__pill">
+                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>
+              </span>
+              <span class="m3-navigation-rail__label">Self-Test</span>
+            </button>
+          </li>
+          <li>
             <button type="button" id="rail-snippets-btn" class="m3-navigation-rail__item" data-value="snippets" data-m3-sheet-open="#snippets-sheet" disabled>
               <span class="m3-navigation-rail__pill">
                 <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4Zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4Z"/></svg>
@@ -95,6 +103,11 @@
             <span class="m3-button__label">Split Pane</span>
           </button>
 
+          <button type="button" id="bar-selftest-btn" class="m3-button m3-button--outlined m3-button--xs" data-m3-sheet-open="#selftest-sheet">
+            <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>
+            <span class="m3-button__label">Auto-Test</span>
+          </button>
+
           <button type="button" class="m3-button m3-button--outlined m3-button--xs" data-m3-sheet-open="#snippets-sheet">
             <span class="m3-button__label">Snippets</span>
           </button>
@@ -111,79 +124,213 @@
       </div>
 
       <main class="m3-shell__content term-workspace">
-        <section id="launchpad" class="term-launchpad-wrap" aria-label="Connect workspace">
-          <article class="m3-card m3-card--outlined term-launchpad">
-            <div class="term-launchpad__head">
-              <div class="term-launchpad__mark" aria-hidden="true">
-                <svg class="m3-icon" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Zm-10-1h8v-2h-8v2Zm-4-1.5 1.4 1.4 3.5-3.5-3.5-3.5L6 11.3l2.1 2.1L6 15.5Z"/></svg>
-              </div>
-              <div>
-                <h1 class="m3-title-large">Connect to Terminal</h1>
-                <p class="m3-body-medium term-muted">Zero-build native ttyd locally or through Cloudflare Tunnel.</p>
-              </div>
-            </div>
-
-            <form id="launchpad-form" class="m3-stack">
-              <input type="hidden" name="mode" value="local" />
-              <div class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Connection mode" data-selection="single" data-mode-group="launchpad">
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
-              </div>
-
-              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                <div class="m3-text-field__container">
-                  <div class="m3-text-field__field">
-                    <input class="m3-text-field__input" id="lp-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
-                    <label class="m3-text-field__label" for="lp-endpoint">ttyd URL</label>
-                  </div>
+        <section id="launchpad" class="term-launchpad-wrap" aria-label="Connect and setup workspace">
+          <div class="term-launchpad-grid">
+            <article class="m3-card m3-card--outlined term-launchpad">
+              <div class="term-launchpad__head">
+                <div class="term-launchpad__mark" aria-hidden="true">
+                  <svg class="m3-icon" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Zm-10-1h8v-2h-8v2Zm-4-1.5 1.4 1.4 3.5-3.5-3.5-3.5L6 11.3l2.1 2.1L6 15.5Z"/></svg>
+                </div>
+                <div>
+                  <h1 class="m3-title-large">Connect to Terminal</h1>
+                  <p class="m3-body-medium term-muted">Start the bridge on the right, then connect in one click.</p>
                 </div>
               </div>
 
-              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                <div class="m3-text-field__container">
-                  <div class="m3-text-field__field">
-                    <input class="m3-text-field__input" id="lp-secret" name="secret" type="password" placeholder=" " />
-                    <label class="m3-text-field__label" for="lp-secret">Credential user:pass (optional)</label>
+              <form id="launchpad-form" class="m3-stack">
+                <input type="hidden" name="mode" value="local" />
+                <div class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Connection mode" data-selection="single" data-mode-group="launchpad">
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
+                </div>
+
+                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
+                  <div class="m3-text-field__container">
+                    <div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="lp-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
+                      <label class="m3-text-field__label" for="lp-endpoint">Terminal Bridge URL</label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
+                  <div class="m3-text-field__container">
+                    <div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="lp-secret" name="secret" type="password" placeholder=" " />
+                      <label class="m3-text-field__label" for="lp-secret">Credential user:pass (optional)</label>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="submit" class="m3-button m3-button--filled m3-button--md term-full-btn">
+                  <span class="m3-button__label">Connect Session</span>
+                </button>
+              </form>
+            </article>
+
+            <article class="m3-card m3-card--outlined term-guide">
+              <div class="term-guide__head">
+                <h2 class="m3-title-large">Quick Setup Guide</h2>
+                <p class="m3-body-medium term-muted">Zero compiling. Pick your OS and run the 2 commands.</p>
+              </div>
+
+              <div class="m3-tabs m3-tabs--secondary" id="setup-tabs">
+                <div class="m3-tabs__tablist" role="tablist" aria-label="Operating system setup">
+                  <button type="button" id="tab-win" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-win" tabindex="0">
+                    <span class="m3-tabs__content">Windows</span>
+                  </button>
+                  <button type="button" id="tab-mac" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-mac" tabindex="-1">
+                    <span class="m3-tabs__content">macOS</span>
+                  </button>
+                  <button type="button" id="tab-linux" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-linux" tabindex="-1">
+                    <span class="m3-tabs__content">Linux</span>
+                  </button>
+                  <button type="button" id="tab-remote" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-remote" tabindex="-1">
+                    <span class="m3-tabs__content">Remote</span>
+                  </button>
+                  <span class="m3-tabs__indicator" aria-hidden="true"></span>
+                </div>
+
+                <div class="m3-tabs__panels">
+                  <div id="panel-win" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-win">
+                    <div class="term-step">
+                      <span class="term-step__num">1</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Download ttyd.exe once (works in Normal or Admin PowerShell)</div>
+                        <p class="m3-body-small term-muted">Press Win, open PowerShell, and paste this line:</p>
+                        <div class="term-snippet">
+                          <code id="cmd-win-dl" class="term-code">Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.win32.exe" -OutFile "$HOME\ttyd.exe"</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-win-dl"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">2</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Start the local PowerShell bridge</div>
+                        <p class="m3-body-small term-muted">Keep this window open. For classic CMD, swap the end to <code>cmd.exe</code>.</p>
+                        <div class="term-snippet">
+                          <code id="cmd-win-run" class="term-code">&amp; "$HOME\ttyd.exe" -W -i 127.0.0.1 -p 7681 C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-win-run"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">3</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Wait for <code>Listening on port: 7681</code>, then click Connect Session</div>
+                        <p class="m3-body-small term-muted">Once connected, open <strong>Auto-Test</strong> to verify all 7 shell checks.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="panel-mac" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-mac" hidden>
+                    <div class="term-step">
+                      <span class="term-step__num">1</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Install ttyd once via Homebrew</div>
+                        <p class="m3-body-small term-muted">Open Terminal (Cmd + Space → Terminal) and run:</p>
+                        <div class="term-snippet">
+                          <code id="cmd-mac-dl" class="term-code">brew install ttyd</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-mac-dl"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">2</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Start the local zsh bridge</div>
+                        <p class="m3-body-small term-muted">Locked to <code>127.0.0.1</code> so only your browser can reach it.</p>
+                        <div class="term-snippet">
+                          <code id="cmd-mac-run" class="term-code">ttyd -W -i 127.0.0.1 -p 7681 zsh -l</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-mac-run"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">3</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">See <code>Listening on port: 7681</code>, then click Connect Session</div>
+                        <p class="m3-body-small term-muted">Leave Terminal minimized while using WebTerm.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="panel-linux" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-linux" hidden>
+                    <div class="term-step">
+                      <span class="term-step__num">1</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Install ttyd once (Ubuntu / Debian)</div>
+                        <p class="m3-body-small term-muted">Open your shell and install the official package:</p>
+                        <div class="term-snippet">
+                          <code id="cmd-lin-dl" class="term-code">sudo apt update &amp;&amp; sudo apt install -y ttyd</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-lin-dl"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">2</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Start the local bash bridge</div>
+                        <p class="m3-body-small term-muted">Runs a full login shell locked to localhost:</p>
+                        <div class="term-snippet">
+                          <code id="cmd-lin-run" class="term-code">ttyd -W -i 127.0.0.1 -p 7681 bash -l</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-lin-run"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">3</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">See <code>Listening on port: 7681</code>, then click Connect Session</div>
+                        <p class="m3-body-small term-muted">For remote VPS access, pair with the Remote tab.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="panel-remote" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-remote" hidden>
+                    <div class="term-step">
+                      <span class="term-step__num">1</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Download cloudflared once (Windows)</div>
+                        <p class="m3-body-small term-muted">On Mac use <code>brew install cloudflared</code>. Keep ttyd running in window #1.</p>
+                        <div class="term-snippet">
+                          <code id="cmd-rem-dl" class="term-code">Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$HOME\cloudflared.exe"</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-rem-dl"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">2</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Open a 2nd terminal and start the tunnel</div>
+                        <p class="m3-body-small term-muted">Works behind home Wi-Fi or firewalls with zero port forwarding:</p>
+                        <div class="term-snippet">
+                          <code id="cmd-rem-run" class="term-code">&amp; "$HOME\cloudflared.exe" tunnel --url http://127.0.0.1:7681</code>
+                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-rem-run"><span class="m3-button__label">Copy</span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="term-step">
+                      <span class="term-step__num">3</span>
+                      <div class="term-step__body">
+                        <div class="m3-title-small">Paste the printed <code>trycloudflare.com</code> URL into Cloudflare Tunnel mode</div>
+                        <p class="m3-body-small term-muted">Tip: add <code>-c user:pass</code> to ttyd before exposing a remote tunnel.</p>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <button type="submit" class="m3-button m3-button--filled m3-button--md term-full-btn">
-                <span class="m3-button__label">Connect Session</span>
-              </button>
-            </form>
-
-            <div class="m3-accordion" data-m3-accordion="single">
-              <details class="m3-accordion__item" open>
-                <summary class="m3-accordion__trigger m3-state-layer">
-                  <span class="m3-accordion__trigger-text">
-                    <span class="m3-accordion__title">1-Line Zero-Build Launch Commands</span>
-                  </span>
-                  <svg class="m3-icon m3-accordion__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
-                </summary>
-                <div class="m3-accordion__content m3-stack m3-stack--tight">
-                  <div class="term-snippet">
-                    <code id="cmd-win" class="term-code">winget install -e --id tsl0922.ttyd; ttyd -W -i 127.0.0.1 -p 7681 powershell.exe</code>
-                    <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-win">
-                      <span class="m3-button__label">Copy</span>
-                    </button>
-                  </div>
-                  <div class="term-snippet">
-                    <code id="cmd-mac" class="term-code">brew install ttyd && ttyd -W -i 127.0.0.1 -p 7681 zsh -l</code>
-                    <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-mac">
-                      <span class="m3-button__label">Copy</span>
-                    </button>
-                  </div>
-                  <div class="term-snippet">
-                    <code id="cmd-tunnel" class="term-code">cloudflared tunnel --url http://127.0.0.1:7681</code>
-                    <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-tunnel">
-                      <span class="m3-button__label">Copy</span>
-                    </button>
-                  </div>
-                </div>
-              </details>
-            </div>
-          </article>
+            </article>
+          </div>
         </section>
 
         <section id="pane-grid" class="term-grid" aria-label="Terminal workspace" hidden></section>
@@ -198,6 +345,14 @@
               <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Z"/></svg>
             </span>
             <span class="m3-navigation-bar__label">Console</span>
+          </button>
+        </li>
+        <li class="m3-navigation-bar__entry">
+          <button type="button" id="mob-selftest-btn" class="m3-navigation-bar__item" data-value="selftest" data-m3-sheet-open="#selftest-sheet" disabled>
+            <span class="m3-navigation-bar__icon-wrap">
+              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>
+            </span>
+            <span class="m3-navigation-bar__label">Auto-Test</span>
           </button>
         </li>
         <li class="m3-navigation-bar__entry">
@@ -235,7 +390,7 @@
         <div class="m3-text-field__container">
           <div class="m3-text-field__field">
             <input class="m3-text-field__input" id="dlg-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
-            <label class="m3-text-field__label" for="dlg-endpoint">ttyd URL</label>
+            <label class="m3-text-field__label" for="dlg-endpoint">Terminal Bridge URL</label>
           </div>
         </div>
       </div>
@@ -285,6 +440,46 @@
     </div>
   </dialog>
 
+  <div id="selftest-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="selftest-sheet-title" hidden>
+    <div class="m3-sheet__scrim" aria-hidden="true"></div>
+    <div class="m3-sheet__panel">
+      <div class="m3-sheet__header">
+        <h2 id="selftest-sheet-title" class="m3-sheet__title">Automatic Command Test</h2>
+        <button type="button" class="m3-sheet__close" aria-label="Close self-test" data-m3-sheet-close>
+          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+      <div class="m3-sheet__body m3-stack">
+        <p class="m3-body-small term-muted">Runs 7 safe live checks on your active pane to verify I/O, colors, backpressure, ports, Git, and Ctrl+C.</p>
+
+        <div id="selftest-shell-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Target shell" data-selection="single">
+          <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="powershell">PowerShell</button>
+          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="unix">Unix / Mac</button>
+          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="cmd">CMD</button>
+        </div>
+
+        <div class="m3-row m3-row--between">
+          <span id="selftest-summary" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Ready · 7 checks</span>
+          <button type="button" id="run-selftest-btn" class="m3-button m3-button--filled">
+            <span class="m3-button__label">Run All Checks</span>
+          </button>
+        </div>
+
+        <div id="selftest-progress" class="m3-progress" role="progressbar" aria-label="Self-test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="m3-progress__linear" aria-hidden="true">
+            <div class="m3-progress__active"></div>
+            <div class="m3-progress__active-secondary"></div>
+            <div class="m3-progress__track">
+              <span class="m3-progress__stop"></span>
+            </div>
+          </div>
+        </div>
+
+        <ul id="selftest-list" class="m3-list m3-list--segmented" role="list" aria-label="Diagnostic checks"></ul>
+      </div>
+    </div>
+  </div>
+
   <div id="snippets-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="snippets-sheet-title" hidden>
     <div class="m3-sheet__scrim" aria-hidden="true"></div>
     <div class="m3-sheet__panel">
@@ -300,7 +495,7 @@
             <div class="m3-text-field__container">
               <div class="m3-text-field__field">
                 <input class="m3-text-field__input" id="snippet-name" name="name" type="text" required placeholder=" " />
-                <label class="m3-text-field__label" for="snippet-name">Label (e.g. Listening ports)</label>
+                <label class="m3-text-field__label" for="snippet-name">Label (e.g. Git log graph)</label>
               </div>
             </div>
           </div>

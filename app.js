@@ -20,17 +20,22 @@ import {
   normalizeTtydUrl,
   parseShellExit,
 } from "./protocol.js";
+import { detectShellKind, getCheckDefinitions, runSelfTestSuite } from "./selftest.js";
 
 const DEFAULT_LOCAL_URL = "ws://127.0.0.1:7681/ws";
 const DEFAULT_TUNNEL_URL = "wss://your-tunnel.trycloudflare.com/ws";
 const SNIPPET_STORE_KEY = "webterm.snippets.v1";
 const CONNECTION_GUARDED_IDS = [
   "rail-new-pane-btn",
+  "rail-selftest-btn",
   "rail-snippets-btn",
+  "mob-selftest-btn",
   "mob-snippets-btn",
 ];
 const DEFAULT_SNIPPETS = [
   { name: "Git status", cmd: "git status -sb" },
+  { name: "Git branch graph", cmd: "git log --oneline --graph --decorate --color -n 10" },
+  { name: "Git pull rebase", cmd: "git pull --rebase" },
   { name: "Listening ports (Win)", cmd: "netstat -ano | findstr LISTENING" },
   { name: "Listening ports (Unix)", cmd: "lsof -i -P -n | grep LISTEN" },
   { name: "Flush DNS (Win)", cmd: "Clear-DnsClientCache" },
@@ -51,7 +56,20 @@ const state = {
   panes: new Map(),
   broadcast: false,
   snippets: loadSnippets(),
+  testShell: detectClientDefaultShell(),
+  testAbort: null,
 };
+
+function detectClientDefaultShell() {
+  const ua = navigator.userAgent.toLowerCase();
+  return ua.includes("windows") ? "powershell" : "unix";
+}
+
+function selectInitialOsTab() {
+  const ua = navigator.userAgent.toLowerCase();
+  const idx = ua.includes("mac") ? 1 : ua.includes("linux") ? 2 : 0;
+  M3X.getInstance(el("setup-tabs"), "tabs")?.select(idx);
+}
 
 function loadSnippets() {
   try {
@@ -212,6 +230,8 @@ function spawnPane() {
     adapter: null,
     pendingBytes: 0,
     paused: false,
+    shellKind: state.testShell,
+    listeners: new Set(),
   };
 
   pane.adapter = createTerminalAdapter(
@@ -255,7 +275,11 @@ function spawnPane() {
         }
       });
 
-      const exitCode = parseShellExit(decodeText(frame.payload));
+      const chunkText = decodeText(frame.payload);
+      for (const listener of pane.listeners) {
+        listener(chunkText);
+      }
+      const exitCode = parseShellExit(chunkText);
       if (exitCode !== null) {
         statusEl.textContent = exitCode === 0 ? "OK" : `ERR ${exitCode}`;
       }
@@ -264,7 +288,11 @@ function spawnPane() {
 
     if (frame.cmd === SRV_SET_TITLE) {
       const title = decodeText(frame.payload).trim();
-      if (title) titleEl.textContent = `#${id} · ${title}`;
+      if (title) {
+        titleEl.textContent = `#${id} · ${title}`;
+        pane.shellKind = detectShellKind(title);
+        if (state.activePaneId === id) syncTestShellSelector(pane.shellKind);
+      }
     }
   });
 
@@ -303,11 +331,107 @@ function removePane(id) {
 }
 
 function disconnectAll(notify = true) {
+  if (state.testAbort) {
+    state.testAbort.abort();
+    state.testAbort = null;
+  }
   for (const id of [...state.panes.keys()]) {
     removePane(id);
   }
   setConnectedUI(false, "Offline");
   if (notify) M3X.toast({ message: "Disconnected" });
+}
+
+function syncTestShellSelector(kind) {
+  state.testShell = kind;
+  const group = el("selftest-shell-group");
+  for (const btn of group.querySelectorAll(".m3-button-group__item")) {
+    const active = btn.dataset.value === kind;
+    btn.setAttribute("aria-checked", String(active));
+    btn.classList.toggle("is-selected", active);
+  }
+  renderSelfTestIdle();
+}
+
+function renderSelfTestIdle() {
+  const list = el("selftest-list");
+  list.textContent = "";
+  const defs = getCheckDefinitions(state.testShell);
+  for (const def of defs) {
+    const badge = M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal", "data-check-badge": def.id }, ["IDLE"]);
+    const detail = M3X.el("span", { className: "m3-list-item__supporting", "data-check-detail": def.id }, ["Waiting to run"]);
+    const row = M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [
+      M3X.el("div", { className: "m3-list-item__action" }, [
+        M3X.el("span", { className: "m3-list-item__content" }, [
+          M3X.el("span", { className: "m3-list-item__headline" }, [def.name]),
+          detail,
+        ]),
+        M3X.el("span", { className: "m3-list-item__trailing" }, [badge]),
+      ]),
+    ]);
+    list.appendChild(row);
+  }
+  el("selftest-summary").textContent = `Ready · ${defs.length} checks`;
+  M3X.getInstance(el("selftest-progress"), "progress-indicator")?.setValue(0);
+}
+
+function updateCheckRow(id, status, detail) {
+  const badge = el("selftest-list").querySelector(`[data-check-badge="${id}"]`);
+  const detailEl = el("selftest-list").querySelector(`[data-check-detail="${id}"]`);
+  if (detailEl) detailEl.textContent = detail;
+  if (!badge) return;
+  badge.classList.remove("term-check-badge--pass", "term-check-badge--fail", "m3-badge--tonal");
+  if (status === "pass") {
+    badge.textContent = "PASS";
+    badge.classList.add("term-check-badge--pass");
+  } else if (status === "fail") {
+    badge.textContent = "FAIL";
+    badge.classList.add("term-check-badge--fail");
+  } else {
+    badge.textContent = "RUN";
+    badge.classList.add("m3-badge--tonal");
+  }
+}
+
+async function startSelfTest() {
+  const targetId = state.activePaneId ?? state.panes.keys().next().value;
+  const pane = state.panes.get(targetId);
+  if (!pane || pane.ws.readyState !== WebSocket.OPEN) {
+    M3X.toast({ message: "Connect a live terminal pane first" });
+    return;
+  }
+
+  if (state.testAbort) state.testAbort.abort();
+  const controller = new AbortController();
+  state.testAbort = controller;
+
+  const runBtn = el("run-selftest-btn");
+  runBtn.disabled = true;
+  renderSelfTestIdle();
+  const progress = M3X.getInstance(el("selftest-progress"), "progress-indicator");
+
+  const { passed, total } = await runSelfTestSuite({
+    kind: state.testShell,
+    send: (cmd) => sendInputToPane(pane, cmd),
+    subscribe: (fn) => {
+      pane.listeners.add(fn);
+      return () => pane.listeners.delete(fn);
+    },
+    signal: controller.signal,
+    onUpdate: ({ index, total: count, id, status, detail }) => {
+      updateCheckRow(id, status, detail);
+      progress?.setValue(Math.round((index / count) * 100));
+      el("selftest-summary").textContent = `Testing ${index} / ${count}...`;
+    },
+  });
+
+  runBtn.disabled = false;
+  if (state.testAbort === controller) state.testAbort = null;
+
+  el("selftest-summary").textContent = `${passed} / ${total} passed`;
+  M3X.toast({
+    message: passed === total ? `All ${total} checks passed` : `${passed} of ${total} checks passed`,
+  });
 }
 
 function renderSnippets() {
@@ -357,7 +481,21 @@ function wireConnectForm(formId, endpointId, closeDialog) {
 
 wireConnectForm("launchpad-form", "lp-endpoint", false);
 wireConnectForm("connect-form", "dlg-endpoint", true);
+selectInitialOsTab();
+syncTestShellSelector(state.testShell);
 renderSnippets();
+
+el("selftest-shell-group").addEventListener("m3:change", (ev) => {
+  const kind = ev.detail?.value || ev.detail?.values?.[0];
+  if (kind) syncTestShellSelector(kind);
+});
+
+el("selftest-sheet").addEventListener("m3x:sheet-open", () => {
+  const pane = state.panes.get(state.activePaneId);
+  if (pane && !state.testAbort) syncTestShellSelector(pane.shellKind);
+});
+
+el("run-selftest-btn").addEventListener("click", startSelfTest);
 
 el("new-pane-btn").addEventListener("click", spawnPane);
 el("rail-new-pane-btn").addEventListener("click", spawnPane);
