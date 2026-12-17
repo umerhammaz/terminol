@@ -30,7 +30,9 @@ import {
   createTranscript,
   createTunnelManager,
   downloadTextFile,
+  makeSshAlias,
   normalizeVncUrl,
+  parseSshCommand,
   readStore,
   writeStore,
 } from "./moba.js";
@@ -98,6 +100,8 @@ const state = {
   vaultSalt: "",
   vaultTimer: null,
   vncRfb: null,
+  pendingPem: null,
+  pendingHostKey: null,
   sessions: hasVault() ? [] : readStore(SESSIONS_KEY, DEFAULT_SESSIONS),
   snippets: hasVault() ? [] : readStore(SNIPPETS_KEY, DEFAULT_SNIPPETS),
   macros: hasVault() ? [] : readStore(MACROS_KEY, []),
@@ -257,6 +261,11 @@ function focusPane(id) {
   for (const [paneId, pane] of state.panes.entries()) {
     pane.card.classList.toggle("is-focused", paneId === id);
   }
+  const active = state.panes.get(id);
+  if (active?.sshTarget) {
+    el("sftp-target").value = active.sshTarget;
+    el("sftp-port").value = String(active.sshPort || 22);
+  }
 }
 
 function sendInputToPane(pane, text) {
@@ -379,9 +388,15 @@ function spawnPane(session = null) {
   const ws = new WebSocket(state.wsUrl, [TTYD_SUBPROTOCOL]);
   ws.binaryType = "arraybuffer";
 
+  const sshTarget = session?.protocol === "ssh"
+    ? (session.alias || (session.user ? `${session.user}@${session.host}` : session.host))
+    : "";
+
   const pane = {
     id,
     label,
+    sshTarget,
+    sshPort: session?.port || 22,
     ws,
     card,
     titleEl,
@@ -534,6 +549,88 @@ function disconnectAll(notify = true) {
   if (notify) M3X.toast({ message: "Disconnected" });
 }
 
+function showDoctor(status, message) {
+  const banner = el("doctor-banner");
+  const badge = el("doctor-badge");
+  badge.classList.remove("term-check-badge--pass", "term-check-badge--fail", "m3-badge--tonal");
+  if (status === "pass") {
+    badge.textContent = "OK";
+    badge.classList.add("term-check-badge--pass");
+  } else if (status === "fail") {
+    badge.textContent = "FIX NEEDED";
+    badge.classList.add("term-check-badge--fail");
+  } else {
+    badge.textContent = "TESTING";
+    badge.classList.add("m3-badge--tonal");
+  }
+  el("doctor-msg").textContent = message;
+  banner.hidden = false;
+}
+
+async function runAwsDoctor(sess) {
+  if (!shadow.isConnected()) {
+    showDoctor("fail", "Connect to your local terminal bridge first to run server checks.");
+    return;
+  }
+  showDoctor("run", `Testing ${sess.name} (${sess.host})...`);
+  try {
+    const res = await shadow.diagnoseSsh({
+      alias: sess.alias,
+      host: sess.host,
+      user: sess.user,
+      port: sess.port,
+    });
+    if (res.ok) {
+      showDoctor("pass", `Connected cleanly to ${sess.name}! Shell, Remote SFTP, and Tunnels are ready.`);
+      return;
+    }
+    if (res.code === "PORT_BLOCKED") {
+      const ipNote = res.ip ? ` from your IP (${res.ip})` : "";
+      showDoctor("fail", `Port ${sess.port || 22} is blocked — open AWS Security Group Inbound TCP ${sess.port || 22}${ipNote}.`);
+      return;
+    }
+    if (res.code === "HOST_KEY" && res.keyLine) {
+      state.pendingHostKey = { sess, keyLine: res.keyLine };
+      el("hostkey-fp").textContent = res.fp || res.keyLine;
+      showDoctor("fail", "New server fingerprint detected — confirm trust in the popup to continue.");
+      M3X.openDialog("#hostkey-dialog");
+      return;
+    }
+    if (res.code === "AUTH_DENIED") {
+      const u = sess.user || "default user";
+      showDoctor("fail", `Key rejected for "${u}" — try switching username (ubuntu / ec2-user) or re-dropping your .pem key.`);
+      return;
+    }
+    showDoctor("fail", res.detail || "Unable to reach server.");
+  } catch (err) {
+    showDoctor("fail", err.message);
+  }
+}
+
+function openSessionFiles(sess) {
+  const target = sess.alias || (sess.user ? `${sess.user}@${sess.host}` : sess.host);
+  state.fileMode = "sftp";
+  for (const btn of el("files-mode-group").querySelectorAll(".m3-button-group__item")) {
+    const active = btn.dataset.value === "sftp";
+    btn.setAttribute("aria-checked", String(active));
+    btn.classList.toggle("is-selected", active);
+  }
+  el("sftp-target-box").hidden = false;
+  el("sftp-target").value = target;
+  el("sftp-port").value = String(sess.port || 22);
+  el("cwd-input").value = "~";
+  M3X.closeSheet("#sessions-sheet");
+  M3X.openSheet("#files-sheet");
+}
+
+function openSessionTunnel(sess) {
+  el("tun-name").value = `${sess.name} Forward`;
+  el("tun-ssh-host").value = sess.alias || sess.host;
+  el("tun-ssh-user").value = sess.alias ? "" : (sess.user || "");
+  M3X.closeSheet("#sessions-sheet");
+  M3X.openSheet("#tunnels-sheet");
+}
+
 function renderSessions() {
   const host = el("sessions-tree");
   host.textContent = "";
@@ -549,10 +646,28 @@ function renderSessions() {
     const ul = M3X.el("ul", { className: "m3-list m3-list--segmented", role: "list" });
 
     for (const sess of items) {
+      const keyTag = sess.keyName ? ` · ${sess.keyName}` : "";
       const sub =
         sess.protocol === "ssh"
-          ? `ssh ${sess.user ? `${sess.user}@` : ""}${sess.host}${sess.jump ? ` via ${sess.jump}` : ""}`
+          ? `${sess.user ? `${sess.user}@` : ""}${sess.host}${keyTag}`
           : sess.protocol.toUpperCase();
+
+      const actions = [];
+      if (sess.protocol === "ssh") {
+        const makeMicro = (text, aria, onClick) => {
+          const b = M3X.el("button", { type: "button", className: "m3-button m3-button--text m3-button--xs", "aria-label": aria }, [
+            M3X.el("span", { className: "m3-button__label" }, [text]),
+          ]);
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            onClick();
+          });
+          return b;
+        };
+        actions.push(makeMicro("Test", `Test ${sess.name}`, () => runAwsDoctor(sess)));
+        actions.push(makeMicro("Files", `Browse SFTP files on ${sess.name}`, () => openSessionFiles(sess)));
+        actions.push(makeMicro("Tun", `Create SSH tunnel via ${sess.name}`, () => openSessionTunnel(sess)));
+      }
 
       const delBtn = M3X.el(
         "button",
@@ -565,6 +680,7 @@ function renderSessions() {
         persistWorkspace(SESSIONS_KEY, state.sessions);
         renderSessions();
       });
+      actions.push(delBtn);
 
       const launchBtn = M3X.el(
         "button",
@@ -574,7 +690,7 @@ function renderSessions() {
             M3X.el("span", { className: "m3-list-item__headline" }, [sess.name]),
             M3X.el("span", { className: "m3-list-item__supporting" }, [sub]),
           ]),
-          M3X.el("span", { className: "m3-list-item__trailing" }, [delBtn]),
+          M3X.el("span", { className: "m3-list-item__trailing term-sess-actions" }, actions),
         ]
       );
 
@@ -990,33 +1106,171 @@ renderMacros();
 renderTunnels();
 refreshVaultUI();
 
+function resetPemPicker(hint = "") {
+  state.pendingPem = null;
+  el("pem-file-input").value = "";
+  el("pem-dropzone").classList.remove("has-key");
+  el("pem-clear-btn").hidden = true;
+  el("pem-drop-label").textContent = hint
+    ? `Drop ${hint} here or click to pick (auto-locks permissions)`
+    : "Drop .pem key here or click to pick (auto-locks permissions)";
+}
+
+async function stagePemFile(file) {
+  if (!file) return;
+  if (file.size > 32 * 1024) {
+    M3X.toast({ message: "Key file is larger than 32 KB" });
+    return;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  state.pendingPem = { name: file.name, b64: btoa(bin) };
+  el("pem-dropzone").classList.add("has-key");
+  el("pem-drop-label").textContent = `Key ready: ${file.name} (locks on Save)`;
+  el("pem-clear-btn").hidden = false;
+}
+
 const defaultPorts = { ssh: "22", rdp: "3389", vnc: "6080", serial: "115200" };
 el("session-proto-group").addEventListener("m3:change", (ev) => {
   const proto = ev.detail?.value || ev.detail?.values?.[0] || "ssh";
   el("session-form").querySelector('input[name="protocol"]').value = proto;
   el("sess-ssh-fields").hidden = proto === "local" || proto === "wsl";
+  el("sess-cloud-only").hidden = proto !== "ssh";
+  el("sess-host-label").textContent = proto === "ssh"
+    ? 'Paste AWS "ssh -i ..." or Host / IP'
+    : "Host / IP (or COM3)";
   el("sess-port").value = defaultPorts[proto] || "22";
+  if (proto === "rdp" || proto === "vnc" || proto === "serial") {
+    el("sess-advanced").open = true;
+  }
 });
 
-el("session-form").addEventListener("submit", (ev) => {
+el("sess-host").addEventListener("input", () => {
+  const proto = el("session-form").querySelector('input[name="protocol"]').value;
+  if (proto !== "ssh") return;
+  const parsed = parseSshCommand(el("sess-host").value);
+  if (!parsed) return;
+  el("sess-host").value = parsed.host;
+  if (parsed.user) el("sess-user").value = parsed.user;
+  if (parsed.port) el("sess-port").value = String(parsed.port);
+  if (parsed.jump) el("sess-jump").value = parsed.jump;
+  if (!el("sess-name").value.trim()) el("sess-name").value = parsed.host.split(".")[0];
+  if (parsed.keyHint && !state.pendingPem) resetPemPicker(parsed.keyHint);
+  M3X.toast({ message: `Extracted ${parsed.user ? `${parsed.user}@` : ""}${parsed.host}` });
+});
+
+for (const chip of el("aws-os-chips").querySelectorAll("[data-os-user]")) {
+  chip.addEventListener("click", () => {
+    el("sess-user").value = chip.dataset.osUser;
+    M3X.toast({ message: `Username set to ${chip.dataset.osUser}` });
+  });
+}
+
+const pemDrop = el("pem-dropzone");
+pemDrop.addEventListener("click", (ev) => {
+  if (ev.target.closest("#pem-clear-btn")) return;
+  el("pem-file-input").click();
+});
+pemDrop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    el("pem-file-input").click();
+  }
+});
+pemDrop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
-  const data = new FormData(ev.currentTarget);
+  pemDrop.classList.add("term-drop-active");
+});
+pemDrop.addEventListener("dragleave", () => pemDrop.classList.remove("term-drop-active"));
+pemDrop.addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  pemDrop.classList.remove("term-drop-active");
+  stagePemFile(ev.dataTransfer?.files?.[0]);
+});
+el("pem-file-input").addEventListener("change", (ev) => stagePemFile(ev.target.files?.[0]));
+el("pem-clear-btn").addEventListener("click", () => resetPemPicker());
+el("doctor-close-btn").addEventListener("click", () => {
+  el("doctor-banner").hidden = true;
+});
+
+el("hostkey-trust-btn").addEventListener("click", async () => {
+  const pending = state.pendingHostKey;
+  if (!pending) return;
+  state.pendingHostKey = null;
+  M3X.closeDialog("#hostkey-dialog", "trust");
+  try {
+    await shadow.trustHostKey(pending.keyLine);
+    M3X.toast({ message: "Server fingerprint trusted in known_hosts" });
+    runAwsDoctor(pending.sess);
+  } catch (err) {
+    showDoctor("fail", err.message);
+  }
+});
+
+el("session-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const form = ev.currentTarget;
+  const data = new FormData(form);
+  const protocol = String(data.get("protocol") || "ssh");
+  const rawHost = String(data.get("host") || "").trim();
+  const parsed = protocol === "ssh" ? parseSshCommand(rawHost) : null;
+
   const sess = {
     id: `s-${Date.now()}`,
-    protocol: String(data.get("protocol") || "ssh"),
-    folder: String(data.get("folder") || "General").trim(),
+    protocol,
+    folder: String(data.get("folder") || "Cloud & Servers").trim(),
     name: String(data.get("name") || "").trim(),
-    host: String(data.get("host") || "").trim(),
-    port: Number(data.get("port") || 22),
-    user: String(data.get("user") || "").trim(),
-    jump: String(data.get("jump") || "").trim(),
+    host: parsed ? parsed.host : rawHost,
+    port: parsed?.port || Number(data.get("port") || 22),
+    user: String(data.get("user") || parsed?.user || "").trim(),
+    jump: String(data.get("jump") || parsed?.jump || "").trim(),
+    alias: "",
+    keyName: "",
   };
   if (!sess.name) return;
+
+  if (protocol === "ssh" && state.pendingPem) {
+    if (!shadow.isConnected()) {
+      M3X.toast({ message: "Connect to your local terminal bridge first so WebTerm can lock your .pem key on disk" });
+      return;
+    }
+    const saveBtn = el("sess-save-btn");
+    saveBtn.disabled = true;
+    try {
+      const alias = makeSshAlias(sess.name, sess.host);
+      await shadow.installSshKeyAndConfig({
+        alias,
+        host: sess.host,
+        user: sess.user,
+        port: sess.port,
+        jump: sess.jump,
+        keyName: state.pendingPem.name,
+        keyBase64: state.pendingPem.b64,
+      });
+      sess.alias = alias;
+      sess.keyName = state.pendingPem.name;
+      resetPemPicker();
+      M3X.toast({ message: `Key locked & saved as SSH alias "${alias}"` });
+    } catch (err) {
+      M3X.toast({ message: err.message });
+      saveBtn.disabled = false;
+      return;
+    }
+    saveBtn.disabled = false;
+  }
+
   state.sessions.push(sess);
   persistWorkspace(SESSIONS_KEY, state.sessions);
   renderSessions();
-  ev.currentTarget.reset();
-  M3X.toast({ message: `Saved session "${sess.name}"` });
+  form.reset();
+  el("sess-folder").value = "Cloud & Servers";
+  el("sess-port").value = "22";
+  if (protocol === "ssh" && shadow.isConnected() && sess.host) {
+    runAwsDoctor(sess);
+  } else {
+    M3X.toast({ message: `Saved session "${sess.name}"` });
+  }
 });
 
 el("tunnel-type-group").addEventListener("m3:change", (ev) => {

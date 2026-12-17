@@ -505,78 +505,112 @@
           </button>
         </div>
 
+        <div id="doctor-banner" class="term-doctor" role="status" hidden>
+          <div class="m3-row m3-row--between">
+            <span id="doctor-badge" class="m3-badge m3-badge--text m3-badge--tonal">CHECK</span>
+            <button type="button" id="doctor-close-btn" class="m3-icon-button m3-icon-button--standard m3-icon-button--xs" aria-label="Dismiss diagnosis">×</button>
+          </div>
+          <p id="doctor-msg" class="m3-body-small"></p>
+        </div>
+
         <div id="sessions-tree" class="m3-stack m3-stack--tight"></div>
 
         <div class="m3-accordion" data-m3-accordion="single">
           <details class="m3-accordion__item">
             <summary class="m3-accordion__trigger m3-state-layer">
-              <span class="m3-accordion__trigger-text"><span class="m3-accordion__title">+ Add Session</span></span>
+              <span class="m3-accordion__trigger-text"><span class="m3-accordion__title">+ Add Cloud / Session</span></span>
               <svg class="m3-icon m3-accordion__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
             </summary>
             <form id="session-form" class="m3-accordion__content m3-stack m3-stack--tight">
               <input type="hidden" name="protocol" value="ssh" />
               <div id="session-proto-group" class="m3-button-group m3-button-group--connected m3-button-group--wrap" role="radiogroup" aria-label="Session protocol" data-selection="single">
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ssh">SSH</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ssh">SSH / AWS</button>
                 <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="wsl">WSL</button>
                 <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="rdp">RDP</button>
                 <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="vnc">VNC</button>
                 <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="serial">Serial</button>
                 <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="local">Local</button>
               </div>
-              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                <div class="m3-text-field__container">
-                  <div class="m3-text-field__field">
-                    <input class="m3-text-field__input" id="sess-folder" name="folder" type="text" value="Servers" required placeholder=" " />
-                    <label class="m3-text-field__label" for="sess-folder">Folder</label>
+
+              <div id="sess-ssh-fields" class="m3-stack m3-stack--tight">
+                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
+                  <div class="m3-text-field__container">
+                    <div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="sess-host" name="host" type="text" placeholder=" " />
+                      <label class="m3-text-field__label" id="sess-host-label" for="sess-host">Paste AWS "ssh -i ..." or Host / IP</label>
+                    </div>
                   </div>
                 </div>
+
+                <div id="sess-cloud-only" class="m3-stack m3-stack--tight">
+                  <div id="aws-os-chips" class="term-chip-row" role="group" aria-label="Cloud OS username presets">
+                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ubuntu"><span class="m3-chip__label">AWS Ubuntu</span></button>
+                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ec2-user"><span class="m3-chip__label">Amazon Linux</span></button>
+                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="admin"><span class="m3-chip__label">Debian</span></button>
+                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="root"><span class="m3-chip__label">Root</span></button>
+                  </div>
+
+                  <div id="pem-dropzone" class="term-pem-drop" tabindex="0" role="button" aria-label="Drop or select .pem private key">
+                    <span id="pem-drop-label" class="m3-body-small">Drop <code>.pem</code> key here or click to pick (auto-locks permissions)</span>
+                    <button type="button" id="pem-clear-btn" class="m3-button m3-button--text m3-button--xs" hidden>
+                      <span class="m3-button__label">Clear</span>
+                    </button>
+                  </div>
+                  <input id="pem-file-input" type="file" accept=".pem,.key,.ppk,text/plain" hidden />
+                </div>
               </div>
+
               <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
                 <div class="m3-text-field__container">
                   <div class="m3-text-field__field">
                     <input class="m3-text-field__input" id="sess-name" name="name" type="text" required placeholder=" " />
-                    <label class="m3-text-field__label" for="sess-name">Session Name</label>
+                    <label class="m3-text-field__label" for="sess-name">Session Name (e.g. AWS Prod)</label>
                   </div>
                 </div>
               </div>
-              <div id="sess-ssh-fields" class="m3-stack m3-stack--tight">
-                <div class="m3-row m3-row--tight">
-                  <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-                    <div class="m3-text-field__container">
-                      <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="sess-host" name="host" type="text" placeholder=" " />
-                        <label class="m3-text-field__label" id="sess-host-label" for="sess-host">Host / IP (or COM3)</label>
+
+              <details id="sess-advanced" class="term-advanced">
+                <summary class="m3-label-medium term-muted">+ Advanced (User, Port, Folder, Jump Host)</summary>
+                <div class="m3-stack m3-stack--tight term-advanced__body">
+                  <div class="m3-row m3-row--tight">
+                    <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
+                      <div class="m3-text-field__container">
+                        <div class="m3-text-field__field">
+                          <input class="m3-text-field__input" id="sess-user" name="user" type="text" placeholder=" " />
+                          <label class="m3-text-field__label" for="sess-user">Username</label>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
+                      <div class="m3-text-field__container">
+                        <div class="m3-text-field__field">
+                          <input class="m3-text-field__input" id="sess-port" name="port" type="number" value="22" placeholder=" " />
+                          <label class="m3-text-field__label" id="sess-port-label" for="sess-port">Port</label>
+                        </div>
                       </div>
                     </div>
                   </div>
-                  <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
+                  <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
                     <div class="m3-text-field__container">
                       <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="sess-port" name="port" type="number" value="22" placeholder=" " />
-                        <label class="m3-text-field__label" id="sess-port-label" for="sess-port">Port / Baud</label>
+                        <input class="m3-text-field__input" id="sess-folder" name="folder" type="text" value="Cloud & Servers" required placeholder=" " />
+                        <label class="m3-text-field__label" for="sess-folder">Folder</label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
+                    <div class="m3-text-field__container">
+                      <div class="m3-text-field__field">
+                        <input class="m3-text-field__input" id="sess-jump" name="jump" type="text" placeholder=" " />
+                        <label class="m3-text-field__label" for="sess-jump">Jump Host user@bastion (optional)</label>
                       </div>
                     </div>
                   </div>
                 </div>
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="sess-user" name="user" type="text" placeholder=" " />
-                      <label class="m3-text-field__label" for="sess-user">Username (optional)</label>
-                    </div>
-                  </div>
-                </div>
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="sess-jump" name="jump" type="text" placeholder=" " />
-                      <label class="m3-text-field__label" for="sess-jump">Jump Host user@bastion (optional)</label>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <button type="submit" class="m3-button m3-button--filled term-full-btn">
-                <span class="m3-button__label">Save Session</span>
+              </details>
+
+              <button type="submit" id="sess-save-btn" class="m3-button m3-button--filled term-full-btn">
+                <span class="m3-button__label">Save &amp; Configure</span>
               </button>
             </form>
           </details>
@@ -970,6 +1004,20 @@
         </div>
       </div>
       <div id="vnc-screen" class="term-vnc-screen"></div>
+    </div>
+  </dialog>
+
+  <dialog id="hostkey-dialog" class="m3-dialog" closedby="any" aria-labelledby="hostkey-dialog-title">
+    <div class="m3-dialog__header">
+      <h2 id="hostkey-dialog-title" class="m3-dialog__title">Trust New Server Fingerprint?</h2>
+    </div>
+    <div class="m3-dialog__content m3-stack m3-stack--tight">
+      <p class="m3-body-small term-muted">First time connecting to this server. Verify its SSH fingerprint before adding it to <code>~/.ssh/known_hosts</code>:</p>
+      <pre id="hostkey-fp" class="term-net-out"></pre>
+    </div>
+    <div class="m3-dialog__actions">
+      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Cancel</button>
+      <button type="button" id="hostkey-trust-btn" class="m3-dialog__action m3-dialog__action--filled">Trust &amp; Re-Test</button>
     </div>
   </dialog>
 

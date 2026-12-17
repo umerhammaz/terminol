@@ -77,6 +77,10 @@ export function buildSessionCommand(session) {
     return `powershell -NoP -C "$p=New-Object IO.Ports.SerialPort '${port}',${baud};$p.Open();while($true){if($p.BytesToRead){Write-Host -NoNewline $p.ReadExisting()};Start-Sleep -Milliseconds 30}"`;
   }
   if (session.protocol === "ssh") {
+    const alias = (session.alias || "").trim();
+    if (alias && SAFE_USER_RE.test(alias)) {
+      return `ssh -o ServerAliveInterval=30 ${alias}`;
+    }
     const host = (session.host || "").trim();
     const user = (session.user || "").trim();
     const port = Number(session.port) || 22;
@@ -113,6 +117,52 @@ export function normalizeVncUrl(rawHost, rawPort) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid VNC port");
   const proto = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(trimmed) ? "ws" : "wss";
   return `${proto}://${trimmed}:${port}/websockify`;
+}
+
+// Extracts host, user, port, jump host, and .pem hint from pasted AWS "ssh -i ..." strings.
+export function parseSshCommand(raw) {
+  const value = (raw || "").trim();
+  if (!value) return null;
+  const isCmd = /^ssh\s+/i.test(value);
+  if (!isCmd && !value.includes("@")) return null;
+
+  const tokens = value.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+  const clean = (s) => s.replace(/^["']|["']$/g, "");
+  let keyHint = "";
+  let port = null;
+  let jump = "";
+  let target = "";
+
+  for (let i = isCmd ? 1 : 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === "-i" && tokens[i + 1]) {
+      keyHint = clean(tokens[++i]).split(/[\\/]/).pop();
+    } else if (t === "-p" && tokens[i + 1]) {
+      port = Number(clean(tokens[++i])) || null;
+    } else if (t === "-J" && tokens[i + 1]) {
+      jump = clean(tokens[++i]);
+    } else if (t === "-o" && tokens[i + 1]) {
+      i++;
+    } else if (!t.startsWith("-") && !target) {
+      target = clean(t);
+    }
+  }
+
+  if (!target) return null;
+  const atIdx = target.lastIndexOf("@");
+  const user = atIdx > 0 ? target.slice(0, atIdx) : "";
+  const host = atIdx > 0 ? target.slice(atIdx + 1) : target;
+  if (!SAFE_HOST_RE.test(host)) return null;
+  return { host, user, port, jump, keyHint };
+}
+
+export function makeSshAlias(name, host) {
+  const slug = (name || host || "server")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 26);
+  return `wt-${slug || "server"}`;
 }
 
 export function buildTunnelCommand(tunnel) {

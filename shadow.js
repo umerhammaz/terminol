@@ -13,6 +13,7 @@ import { SAFE_HOST_RE, SAFE_USER_RE } from "./moba.js";
 
 const RPC_TIMEOUT_MS = 10000;
 const MAX_INLINE_FILE_BYTES = 512 * 1024;
+const MAX_PEM_BYTES = 32 * 1024;
 const UPLOAD_CHUNK_B64 = 6000;
 const BOOT_SETTLE_MS = 450;
 
@@ -47,7 +48,19 @@ function buildSshPrefix(rawTarget, rawPort) {
   const port = Number(rawPort) || 22;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
   const target = user ? `${user}@${host}` : host;
-  return `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port} ${target}`;
+  const portFlag = port !== 22 ? ` -p ${port}` : "";
+  return `ssh -o BatchMode=yes -o ConnectTimeout=8${portFlag} ${target}`;
+}
+
+function runScript(kind, psScript, pyScript, envAssign = "") {
+  if (kind === "powershell") {
+    const b64 = toBase64Utf8(psScript);
+    const prefix = envAssign ? `${envAssign}; ` : "";
+    return `${prefix}& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))))`;
+  }
+  const b64 = toBase64Utf8(pyScript);
+  const prefix = envAssign ? `${envAssign} ` : "";
+  return `${prefix}python3 -c "import base64;exec(base64.b64decode('${b64}').decode())"`;
 }
 
 // Single-quoted base64 pipe avoids all Windows PowerShell vs POSIX SSH quote-escaping bugs.
@@ -306,6 +319,202 @@ export function createShadowClient() {
     return fromBase64Utf8(raw).trim() || "(no output)";
   }
 
+  // Saves .pem to ~/.ssh/webterm-keys/, locks OS permissions, and updates a managed ~/.ssh/config block.
+  async function installSshKeyAndConfig({ alias, host, user, port, jump, keyName, keyBase64 }) {
+    if (!alias || !SAFE_USER_RE.test(alias)) throw new Error("Invalid SSH alias");
+    if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid SSH host");
+    if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid SSH username");
+    const numPort = Number(port) || 22;
+    if (!Number.isInteger(numPort) || numPort < 1 || numPort > 65535) throw new Error("Invalid SSH port");
+    if (jump && !/^[A-Za-z0-9._@:-]+$/.test(jump)) throw new Error("Invalid Jump Host");
+
+    const safeKeyName = keyName
+      ? keyName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "") || `${alias}.pem`
+      : "";
+    const cleanKeyB64 = (keyBase64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
+    if (cleanKeyB64.length > MAX_PEM_BYTES * 1.4) throw new Error("Key file exceeds 32 KB limit");
+
+    const cfgLines = [`Host ${alias}`, `  HostName ${host}`];
+    if (user) cfgLines.push(`  User ${user}`);
+    if (numPort !== 22) cfgLines.push(`  Port ${numPort}`);
+    if (jump) cfgLines.push(`  ProxyJump ${jump}`);
+    cfgLines.push("  ServerAliveInterval 30");
+
+    const startTag = `# >>> webterm:${alias}`;
+    const endTag = `# <<< webterm:${alias}`;
+    const cfgLinesJson = JSON.stringify(cfgLines);
+
+    const raw = await runPayload((kind, s, e) => {
+      if (kind === "powershell") {
+        const ps = [
+          `$sshDir = Join-Path $HOME '.ssh'`,
+          `$keyDir = Join-Path $sshDir 'webterm-keys'`,
+          `New-Item -ItemType Directory -Force -Path $keyDir | Out-Null`,
+          `$lines = [Collections.Generic.List[string]]::new([string[]]@(${cfgLines.map((l) => `'${l}'`).join(",")}))`,
+          `if ($env:WT_KEY -and '${safeKeyName}') {`,
+          `  $kp = Join-Path $keyDir '${safeKeyName}'`,
+          `  if (Test-Path $kp) { icacls $kp /grant "$($env:USERNAME):(F)" | Out-Null; Remove-Item -Force $kp }`,
+          `  [IO.File]::WriteAllBytes($kp, [Convert]::FromBase64String($env:WT_KEY))`,
+          `  icacls $kp /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null`,
+          `  $lines.Add('  IdentityFile "' + $kp + '"')`,
+          `}`,
+          `$cfg = Join-Path $sshDir 'config'`,
+          `$existing = if (Test-Path $cfg) { [IO.File]::ReadAllText($cfg) } else { '' }`,
+          `$pat = '(?ms)\\r?\\n?${startTag}.*?${endTag}\\r?\\n?'`,
+          `$cleaned = [Regex]::Replace($existing, $pat, '').TrimEnd()`,
+          `$block = "${startTag}\`n" + ($lines -join "\`n") + "\`n${endTag}\`n"`,
+          `$out = if ($cleaned) { $cleaned + "\`n\`n" + $block } else { $block }`,
+          `[IO.File]::WriteAllText($cfg, $out, (New-Object Text.UTF8Encoding $false))`,
+          `$env:WT_KEY = ''`,
+          `Write-Output ('${s}OK${e}')`,
+        ].join("\n");
+        return runScript(kind, ps, "", `$env:WT_KEY='${cleanKeyB64}'`);
+      }
+
+      const py = [
+        "import os, re, json, base64",
+        "ssh_dir = os.path.expanduser('~/.ssh')",
+        "key_dir = os.path.join(ssh_dir, 'webterm-keys')",
+        "os.makedirs(key_dir, mode=0o700, exist_ok=True)",
+        `lines = json.loads(${JSON.stringify(cfgLinesJson)})`,
+        "k = os.environ.get('WT_KEY', '')",
+        `kname = ${JSON.stringify(safeKeyName)}`,
+        "if k and kname:",
+        "  kp = os.path.join(key_dir, kname)",
+        "  if os.path.exists(kp): os.chmod(kp, 0o600); os.unlink(kp)",
+        "  with open(kp, 'wb') as f: f.write(base64.b64decode(k))",
+        "  os.chmod(kp, 0o400)",
+        "  lines.append('  IdentityFile \"' + kp + '\"')",
+        "cfg = os.path.join(ssh_dir, 'config')",
+        "existing = open(cfg, 'r', encoding='utf-8').read() if os.path.exists(cfg) else ''",
+        `pat = re.compile(r'\\r?\\n?${startTag}.*?${endTag}\\r?\\n?', re.S)`,
+        "cleaned = pat.sub('', existing).rstrip()",
+        `block = '${startTag}\\n' + '\\n'.join(lines) + '\\n${endTag}\\n'`,
+        "out = (cleaned + '\\n\\n' + block) if cleaned else block",
+        "with open(cfg, 'w', encoding='utf-8') as f: f.write(out)",
+        "os.chmod(cfg, 0o600)",
+        `print('${s}OK${e}')`,
+      ].join("\n");
+      return runScript(kind, "", py, `WT_KEY='${cleanKeyB64}'`);
+    }, 12000);
+
+    if (raw !== "OK") throw new Error("Failed to configure SSH key on host");
+    return { alias };
+  }
+
+  // Runs a 3-second pre-flight TCP + SSH handshake check and classifies common AWS errors.
+  async function diagnoseSsh({ alias, host, user, port }) {
+    const target = alias && SAFE_USER_RE.test(alias)
+      ? alias
+      : (user ? `${user}@${host}` : host);
+    if (!target) throw new Error("Server host or alias is required");
+    const numPort = Number(port) || 22;
+    const checkHost = host && SAFE_HOST_RE.test(host) ? host : "";
+    const portArg = !alias && numPort !== 22 ? ` -p ${numPort}` : "";
+
+    const raw = await runPayload((kind, s, e) => {
+      if (kind === "powershell") {
+        const ps = [
+          `$res = @{ ok = $false; code = 'UNKNOWN'; detail = ''; ip = ''; fp = ''; keyLine = '' }`,
+          `if ('${checkHost}') {`,
+          `  $c = New-Object Net.Sockets.TcpClient`,
+          `  $ar = $c.BeginConnect('${checkHost}', ${numPort}, $null, $null)`,
+          `  $open = $ar.AsyncWaitHandle.WaitOne(3000, $false) -and $c.Connected`,
+          `  $c.Close()`,
+          `  if (-not $open) {`,
+          `    $res.code = 'PORT_BLOCKED'`,
+          `    try { $res.ip = (Invoke-RestMethod 'https://checkip.amazonaws.com' -TimeoutSec 2).Trim() } catch {}`,
+          `    $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($res | ConvertTo-Json -Compress)))`,
+          `    Write-Output ('${s}' + $b + '${e}'); return`,
+          `  }`,
+          `}`,
+          `$out = (& ssh -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=yes${portArg} ${target} 'echo WT_OK' 2>&1 | Out-String)`,
+          `if ($out -match 'WT_OK') { $res.ok = $true; $res.code = 'OK' }`,
+          `elseif ($out -match 'Host key verification failed|No .* host key') {`,
+          `  $res.code = 'HOST_KEY'`,
+          `  if ('${checkHost}') {`,
+          `    $kl = (& ssh-keyscan -T 4 -p ${numPort} ${checkHost} 2>$null | Select-Object -First 1)`,
+          `    if ($kl) {`,
+          `      $res.keyLine = $kl`,
+          `      $res.fp = ($kl | & ssh-keygen -lf - 2>$null | Out-String).Trim()`,
+          `    }`,
+          `  }`,
+          `} elseif ($out -match 'Permission denied') { $res.code = 'AUTH_DENIED' }`,
+          `elseif ($out -match 'timed out|refused|resolve') { $res.code = 'NET_ERR' }`,
+          `$res.detail = ($out -replace '[\\r\\n]+', ' ').Trim()`,
+          `$b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($res | ConvertTo-Json -Compress)))`,
+          `Write-Output ('${s}' + $b + '${e}')`,
+        ].join("\n");
+        return runScript(kind, ps, "");
+      }
+
+      const py = [
+        "import socket, subprocess, json, base64, urllib.request",
+        "res = {'ok': False, 'code': 'UNKNOWN', 'detail': '', 'ip': '', 'fp': '', 'keyLine': ''}",
+        `ch = ${JSON.stringify(checkHost)}`,
+        `port = ${numPort}`,
+        "if ch:",
+        "  try:",
+        "    s_tcp = socket.create_connection((ch, port), timeout=3); s_tcp.close()",
+        "  except Exception:",
+        "    res['code'] = 'PORT_BLOCKED'",
+        "    try: res['ip'] = urllib.request.urlopen('https://checkip.amazonaws.com', timeout=2).read().decode().strip()",
+        "    except Exception: pass",
+        `    print('${s}' + base64.b64encode(json.dumps(res).encode()).decode() + '${e}'); raise SystemExit(0)`,
+        `cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'StrictHostKeyChecking=yes']`,
+        !alias && numPort !== 22 ? `cmd += ['-p', '${numPort}']` : "pass",
+        `cmd += [${JSON.stringify(target)}, 'echo WT_OK']`,
+        "p = subprocess.run(cmd, capture_output=True, text=True, timeout=10)",
+        "out = (p.stdout + '\\n' + p.stderr).strip()",
+        "if 'WT_OK' in out: res['ok'] = True; res['code'] = 'OK'",
+        "elif 'Host key verification failed' in out:",
+        "  res['code'] = 'HOST_KEY'",
+        "  if ch:",
+        "    ks = subprocess.run(['ssh-keyscan', '-T', '4', '-p', str(port), ch], capture_output=True, text=True)",
+        "    kl = next((l for l in ks.stdout.splitlines() if l and not l.startswith('#')), '')",
+        "    if kl:",
+        "      res['keyLine'] = kl",
+        "      kg = subprocess.run(['ssh-keygen', '-lf', '-'], input=kl, capture_output=True, text=True)",
+        "      res['fp'] = kg.stdout.strip()",
+        "elif 'Permission denied' in out: res['code'] = 'AUTH_DENIED'",
+        "elif any(w in out.lower() for w in ('timed out', 'refused', 'resolve')): res['code'] = 'NET_ERR'",
+        "res['detail'] = ' '.join(out.split())[:220]",
+        `print('${s}' + base64.b64encode(json.dumps(res).encode()).decode() + '${e}')`,
+      ].join("\n");
+      return runScript(kind, "", py);
+    }, 15000);
+
+    return JSON.parse(fromBase64Utf8(raw));
+  }
+
+  async function trustHostKey(keyLine) {
+    const clean = (keyLine || "").trim();
+    if (!clean || /[\r\n]/.test(clean) || !/\b(?:ssh-|ecdsa-|sk-)/.test(clean)) {
+      throw new Error("Invalid SSH host key line");
+    }
+    const lineB64 = toBase64Utf8(`${clean}\n`);
+    await runPayload((kind, s, e) => {
+      if (kind === "powershell") {
+        const ps = [
+          `$d = Join-Path $HOME '.ssh'; New-Item -ItemType Directory -Force -Path $d | Out-Null`,
+          `$kh = Join-Path $d 'known_hosts'`,
+          `$line = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${lineB64}'))`,
+          `[IO.File]::AppendAllText($kh, $line, (New-Object Text.UTF8Encoding $false))`,
+          `Write-Output ('${s}OK${e}')`,
+        ].join("\n");
+        return runScript(kind, ps, "");
+      }
+      const py = [
+        "import os, base64",
+        "d = os.path.expanduser('~/.ssh'); os.makedirs(d, mode=0o700, exist_ok=True)",
+        `line = base64.b64decode('${lineB64}').decode()`,
+        "with open(os.path.join(d, 'known_hosts'), 'a', encoding='utf-8') as f: f.write(line)",
+        `print('${s}OK${e}')`,
+      ].join("\n");
+      return runScript(kind, "", py);
+    });
+  }
+
   async function probeTelemetry() {
     const raw = await runPayload((kind, s, e) => {
       if (kind === "powershell") {
@@ -328,6 +537,9 @@ export function createShadowClient() {
     readRemoteFile,
     writeRemoteFileText,
     writeRemoteFileBase64,
+    installSshKeyAndConfig,
+    diagnoseSsh,
+    trustHostKey,
     runNetTool,
     probeTelemetry,
     isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
