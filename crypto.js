@@ -78,13 +78,33 @@ function createCipherChannel(txKey, rxKey) {
   };
 }
 
+const memoryPins = new Map();
+
+function readPinnedDevices() {
+  try {
+    return JSON.parse(localStorage.getItem(PIN_STORE_KEY) || "{}");
+  } catch {
+    return Object.fromEntries(memoryPins);
+  }
+}
+
+function writePinnedDevices(pins) {
+  try {
+    localStorage.setItem(PIN_STORE_KEY, JSON.stringify(pins));
+  } catch {
+    // Storage blocked by tracking prevention or quota; in-memory pin still guards this session.
+  }
+}
+
 function verifyOrPinDevice(pairCode, identityPub) {
-  const pins = JSON.parse(localStorage.getItem(PIN_STORE_KEY) || "{}");
-  if (pins[pairCode] && pins[pairCode] !== identityPub) {
+  const pins = readPinnedDevices();
+  const existing = pins[pairCode] || memoryPins.get(pairCode);
+  if (existing && existing !== identityPub) {
     throw new Error("Pinned device identity mismatch — possible MITM");
   }
+  memoryPins.set(pairCode, identityPub);
   pins[pairCode] = identityPub;
-  localStorage.setItem(PIN_STORE_KEY, JSON.stringify(pins));
+  writePinnedDevices(pins);
 }
 
 function waitForAck(ws) {
