@@ -323,6 +323,10 @@ function removePane(id) {
   pane.card.remove();
 
   if (state.panes.size === 0) {
+    if (state.testAbort) {
+      state.testAbort.abort();
+      state.testAbort = null;
+    }
     state.activePaneId = null;
     setConnectedUI(false, "Offline");
   } else if (state.activePaneId === id) {
@@ -496,7 +500,6 @@ el("selftest-sheet").addEventListener("m3x:sheet-open", () => {
 });
 
 el("run-selftest-btn").addEventListener("click", startSelfTest);
-
 el("new-pane-btn").addEventListener("click", spawnPane);
 el("rail-new-pane-btn").addEventListener("click", spawnPane);
 el("disconnect-btn").addEventListener("click", () => disconnectAll(true));
@@ -534,8 +537,12 @@ for (const btn of document.querySelectorAll("[data-copy-target]")) {
   btn.addEventListener("click", async () => {
     const target = document.querySelector(btn.dataset.copyTarget);
     if (!target) return;
-    await navigator.clipboard.writeText(target.textContent);
-    M3X.toast({ message: "Command copied" });
+    try {
+      await navigator.clipboard.writeText(target.textContent);
+      M3X.toast({ message: "Command copied" });
+    } catch {
+      M3X.toast({ message: "Copy blocked by browser" });
+    }
   });
 }
 

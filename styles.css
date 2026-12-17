@@ -351,6 +351,13 @@ body {
   }
 }
 
+@media (max-width: 960px) {
+  .term-launchpad-grid {
+    grid-template-columns: minmax(0, 1fr);
+    max-inline-size: 580px;
+  }
+}
+
 @media (max-width: 599px) {
   .term-shell {
     flex-direction: column;
