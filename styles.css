@@ -204,6 +204,10 @@ body {
   background: var(--md-sys-color-surface-container-lowest);
 }
 
+.term-pane.is-focused {
+  border-color: var(--md-sys-color-primary);
+}
+
 .term-pane__bar {
   flex: 0 0 auto;
   display: flex;

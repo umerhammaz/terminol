@@ -1,49 +1,79 @@
-export const LANE_PTY = 0x01;
-export const LANE_CTRL = 0x02;
-export const LANE_FS = 0x03;
-export const LANE_TUNNEL = 0x04;
-export const LANE_STATS = 0x05;
+export const TTYD_SUBPROTOCOL = "tty";
 
-export const FRAME_HEADER_SIZE = 5;
-export const CREDIT_STEP = 32 * 1024;
+export const CMD_INPUT = 0x30;
+export const CMD_RESIZE = 0x31;
+export const CMD_PAUSE = 0x32;
+export const CMD_RESUME = 0x33;
+
+export const SRV_OUTPUT = 0x30;
+export const SRV_SET_TITLE = 0x31;
+export const SRV_SET_PREFS = 0x32;
+
+export const FLOW_HIGH_WATER = 64 * 1024;
+export const FLOW_LOW_WATER = 16 * 1024;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export function encodeFrame(lane, sessionId, payload) {
-  const body = payload instanceof Uint8Array ? payload : encoder.encode(JSON.stringify(payload));
-  const out = new Uint8Array(FRAME_HEADER_SIZE + body.byteLength);
-  out[0] = lane;
-  new DataView(out.buffer).setUint32(1, sessionId >>> 0, false);
-  out.set(body, FRAME_HEADER_SIZE);
+export function normalizeTtydUrl(rawInput) {
+  let value = rawInput.trim();
+  if (!value) throw new Error("Endpoint URL is required");
+  if (!/^[a-z]+:\/\//i.test(value)) {
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(value);
+    value = `${isLocal ? "ws" : "wss"}://${value}`;
+  }
+  const url = new URL(value);
+  if (url.protocol === "http:") url.protocol = "ws:";
+  if (url.protocol === "https:") url.protocol = "wss:";
+  if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+    throw new Error("URL must use ws://, wss://, http://, or https://");
+  }
+  if (!url.pathname.endsWith("/ws")) {
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/ws`;
+  }
+  return url.toString();
+}
+
+export function encodeAuthToken(credential) {
+  const trimmed = (credential || "").trim();
+  if (!trimmed) return "";
+  return trimmed.includes(":") ? btoa(trimmed) : trimmed;
+}
+
+export function encodeInitFrame(authToken, columns, rows) {
+  return encoder.encode(JSON.stringify({ AuthToken: authToken, columns, rows }));
+}
+
+export function encodeCommand(cmdByte, payload) {
+  if (payload === undefined) return new Uint8Array([cmdByte]);
+  const body = payload instanceof Uint8Array ? payload : encoder.encode(payload);
+  const out = new Uint8Array(1 + body.byteLength);
+  out[0] = cmdByte;
+  out.set(body, 1);
   return out;
 }
 
-export function decodeFrame(buffer) {
+export function encodeResize(columns, rows) {
+  return encodeCommand(CMD_RESIZE, JSON.stringify({ columns, rows }));
+}
+
+export function decodeServerFrame(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  if (bytes.byteLength < FRAME_HEADER_SIZE) {
-    throw new Error("truncated frame");
-  }
-  const lane = bytes[0];
-  const session = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1, false);
-  return { lane, session, payload: bytes.subarray(FRAME_HEADER_SIZE) };
+  if (bytes.byteLength === 0) return null;
+  return { cmd: bytes[0], payload: bytes.subarray(1) };
 }
 
-export function decodeJsonPayload(bytes) {
-  return JSON.parse(decoder.decode(bytes));
+export function decodeText(bytes) {
+  return decoder.decode(bytes);
 }
 
-// Extracts VS Code OSC 133 command status and OSC 7/9;9 CWD notifications.
-export function parseShellSignals(text) {
-  const events = [];
-  const osc133 = /\x1b\]133;([ABCD])(?:;(\d+))?\x07/g;
+// Extracts VS Code OSC 133 command exit badges from terminal output.
+export function parseShellExit(text) {
+  const osc133 = /\x1b\]133;D(?:;(\d+))?\x07/g;
+  let lastExit = null;
   let match;
   while ((match = osc133.exec(text)) !== null) {
-    events.push({ kind: "osc133", code: match[1], exit: match[2] ? Number(match[2]) : null });
+    lastExit = match[1] !== undefined ? Number(match[1]) : 0;
   }
-  const oscCwd = /\x1b\](?:7;file:\/\/[^/]*|9;9;)([^\x07\x1b]+)(?:\x07|\x1b\\)/g;
-  while ((match = oscCwd.exec(text)) !== null) {
-    events.push({ kind: "cwd", path: decodeURIComponent(match[1]) });
-  }
-  return events;
+  return lastExit;
 }

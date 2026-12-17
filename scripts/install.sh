@@ -1,26 +1,39 @@
 #!/usr/bin/env sh
 set -eu
 
-DOWNLOAD_BASE="${DOWNLOAD_BASE:-https://releases.webterm.dev/latest}"
-RELAY="${RELAY:-}"
-ORIGIN="${ORIGIN:-http://localhost:8080}"
+PORT="${PORT:-7681}"
+SHELL_CMD="${SHELL_CMD:-${SHELL:-/bin/sh}}"
+CREDENTIAL="${CREDENTIAL:-}"
+TUNNEL="${TUNNEL:-0}"
 
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m)"
-case "$ARCH" in
-  x86_64|amd64) ARCH="amd64" ;;
-  arm64|aarch64) ARCH="arm64" ;;
-  *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;;
-esac
+if ! command -v ttyd >/dev/null 2>&1; then
+  if command -v brew >/dev/null 2>&1; then
+    brew install ttyd
+  elif command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get install -y ttyd
+  else
+    echo "Install ttyd via your package manager first." >&2
+    exit 1
+  fi
+fi
 
-DIR="${HOME}/.local/bin"
-BIN="${DIR}/webterm-spy"
-mkdir -p "$DIR"
-curl -fsSL "${DOWNLOAD_BASE}/webterm-spy-${OS}-${ARCH}" -o "$BIN"
-chmod +x "$BIN"
+if [ "$TUNNEL" = "1" ] && ! command -v cloudflared >/dev/null 2>&1; then
+  if command -v brew >/dev/null 2>&1; then
+    brew install cloudflared
+  else
+    echo "Install cloudflared to enable remote tunneling." >&2
+    exit 1
+  fi
+fi
 
-if [ -n "$RELAY" ]; then
-  exec "$BIN" --origin "$ORIGIN" --relay "$RELAY"
+set -- -W -i 127.0.0.1 -p "$PORT"
+if [ -n "$CREDENTIAL" ]; then
+  set -- "$@" -c "$CREDENTIAL"
+fi
+
+if [ "$TUNNEL" = "1" ]; then
+  ttyd "$@" "$SHELL_CMD" -l &
+  exec cloudflared tunnel --url "http://127.0.0.1:${PORT}"
 else
-  exec "$BIN" --origin "$ORIGIN"
+  exec ttyd "$@" "$SHELL_CMD" -l
 fi
