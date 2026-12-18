@@ -1,1761 +1,914 @@
-import M3X from "https://m3x.umer.ai/cdn/v1/m3x.esm.min.js";
-import { Terminal } from "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/+esm";
-import { FitAddon } from "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/+esm";
-import { WebglAddon } from "https://cdn.jsdelivr.net/npm/@xterm/addon-webgl@0.19.0/+esm";
-import {
-  CMD_INPUT,
-  CMD_PAUSE,
-  CMD_RESUME,
-  FLOW_HIGH_WATER,
-  FLOW_LOW_WATER,
-  SRV_OUTPUT,
-  SRV_SET_TITLE,
-  TTYD_SUBPROTOCOL,
-  decodeServerFrame,
-  decodeText,
-  encodeAuthToken,
-  encodeCommand,
-  encodeInitFrame,
-  encodeResize,
-  normalizeTtydUrl,
-  parseCwdSignal,
-  parseShellExit,
-} from "./protocol.js";
-import { detectShellKind, getCheckDefinitions, runSelfTestSuite } from "./selftest.js";
+import { encodeAuthToken, normalizeTtydUrl, randomToken } from "./protocol.js";
 import {
   DEFAULT_SESSIONS,
+  DEFAULT_SETTINGS,
   DEFAULT_SNIPPETS,
-  buildPairVmCommand,
-  buildSessionCommand,
-  createSyntaxHighlighter,
-  createTranscript,
   createTunnelManager,
-  downloadTextFile,
-  isPrivateLanHost,
-  makeSshAlias,
-  normalizeVncUrl,
-  parseLanEndpoint,
-  parseSshCommand,
   readStore,
   writeStore,
 } from "./moba.js";
 import { createShadowClient } from "./shadow.js";
-import {
-  IDLE_LOCK_MS,
-  createVault,
-  exportVaultJson,
-  hasVault,
-  importVaultJson,
-  saveVault,
-  unlockVault,
-  wipePlaintextKeys,
-} from "./vault.js";
+import { hasVault, sanitizeVaultData, saveVault } from "./vault.js";
+import { initConsole } from "./ui-console.js";
+import { initWorkspace } from "./ui-workspace.js";
+import { initKeys } from "./ui-keys.js";
+import { initDashboard } from "./ui-dashboard.js";
+import { initSettings } from "./ui-settings.js";
 
-const DEFAULT_LOCAL_URL = "ws://127.0.0.1:7681/ws";
-const DEFAULT_TUNNEL_URL = "wss://your-tunnel.trycloudflare.com/ws";
 const SESSIONS_KEY = "webterm.sessions.v1";
 const SNIPPETS_KEY = "webterm.snippets.v1";
 const MACROS_KEY = "webterm.macros.v1";
 const TUNNELS_KEY = "webterm.tunnels.v1";
-const MONITOR_INTERVAL_MS = 3500;
-const SESSION_CMD_DELAY_MS = 380;
-const PREVIEW_TUNNEL_ID = "__preview__";
-const PREVIEW_BOOT_DELAY_MS = 1100;
-const NOVNC_RFB_CDN = "https://cdn.jsdelivr.net/npm/@novnc/novnc@1.5.0/lib/rfb.js";
-const PLAINTEXT_KEYS = [SESSIONS_KEY, SNIPPETS_KEY, MACROS_KEY, TUNNELS_KEY];
+const KEYS_KEY = "webterm.keys.v1";
+const SETTINGS_KEY = "webterm.settings.v1";
+const PLAINTEXT_KEYS = [SESSIONS_KEY, SNIPPETS_KEY, MACROS_KEY, TUNNELS_KEY, KEYS_KEY];
 
-const CONNECTION_GUARDED_IDS = [
-  "rail-new-pane-btn",
-  "rail-files-btn",
-  "rail-tunnels-btn",
-  "rail-snippets-btn",
-  "rail-selftest-btn",
-  "mob-files-btn",
-  "mob-tunnels-btn",
-];
-
-const el = (id) => document.getElementById(id);
-
-M3X.initTheme();
-M3X.init(document);
-
-const shadow = createShadowClient();
-const tunnelMgr = createTunnelManager(() => {
-  renderTunnels();
-  el("mon-tunnels").textContent = `Tunnels ${tunnelMgr.activeCount()}`;
-});
-
-const state = {
-  wsUrl: "",
-  authToken: "",
-  hostLabel: "",
-  nextPaneId: 1,
-  activePaneId: null,
-  panes: new Map(),
-  broadcast: false,
-  syntaxEnabled: true,
-  recording: false,
-  recordedKeys: "",
-  cwd: "",
-  activeFile: "",
-  monitorPaused: false,
-  monitorTimer: null,
-  fileMode: "local",
-  vaultKey: null,
-  vaultSalt: "",
-  vaultTimer: null,
-  vncRfb: null,
-  pendingPem: null,
-  pendingHostKey: null,
-  sessions: hasVault() ? [] : readStore(SESSIONS_KEY, DEFAULT_SESSIONS),
-  snippets: hasVault() ? [] : readStore(SNIPPETS_KEY, DEFAULT_SNIPPETS),
-  macros: hasVault() ? [] : readStore(MACROS_KEY, []),
-  tunnels: hasVault() ? [] : readStore(TUNNELS_KEY, []),
-  testShell: detectClientDefaultShell(),
-  testAbort: null,
+const ROUTES = ["dashboard", "console", "files", "network", "keys"];
+const ROUTE_TITLES = {
+  dashboard: "Dashboard",
+  console: "Console",
+  files: "Files",
+  network: "Network",
+  keys: "SSH Keys",
 };
 
-function currentVaultPayload() {
-  return {
-    sessions: state.sessions,
-    snippets: state.snippets,
-    macros: state.macros,
-    tunnels: state.tunnels,
-  };
+const TTYD_VER = "1.7.3";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const DEFAULT_SSH_PORT = 22;
+const TOKEN_BYTES = 16;
+const ID_BYTES = 6;
+const MS_PER_MIN = 60000;
+const MIN_IDLE_MIN = 1;
+const MIN_POLL_MS = 1000;
+const MAX_BADGE_COUNT = 99;
+const VAULT_TAB_INDEX = 3;
+
+const DIALOG_SELECTOR = "#session-dialog, #settings-dialog, #hostkey-dialog, #confirm-dialog, #setup-dialog, [data-m3-dialog], .m3-dialog, [role=dialog], [role=alertdialog]";
+const SHEET_SELECTOR = "[data-m3-sheet], .m3-sheet, .m3-side-sheet, .m3-bottom-sheet";
+
+const ICON_PATHS = {
+  close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+  edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
+  delete: "M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
+  download: "M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z",
+  copy: "M16 1H4a2 2 0 00-2 2v14h2V3h12V1zm3 4H8a2 2 0 00-2 2v14a2 2 0 002 2h11a2 2 0 002-2V7a2 2 0 00-2-2zm0 16H8V7h11v14z",
+  key: "M12.65 10A6 6 0 107 18a5.99 5.99 0 005.65-4H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 110-4 2 2 0 010 4z",
+  lock: "M18 8h-1V6a5 5 0 00-10 0v2H6a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V10a2 2 0 00-2-2zm-6 9a2 2 0 110-4 2 2 0 010 4zm3.1-9H8.9V6a3.1 3.1 0 016.2 0v2z",
+  unlock: "M12 17a2 2 0 100-4 2 2 0 000 4zm6-9h-1V6a5 5 0 00-9.9-1h1.97A3.1 3.1 0 0115.1 6v2H6a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V10a2 2 0 00-2-2z",
+  play: "M8 5v14l11-7z",
+  stop: "M6 6h12v12H6z",
+  plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
+  check: "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+  warning: "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+};
+
+function iconSvg(key, cls = "m3-icon") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", cls);
+  const d = ICON_PATHS[key];
+  if (d) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
 }
 
-function persistWorkspace(key, value) {
-  if (hasVault()) {
-    if (state.vaultKey) {
-      saveVault(state.vaultKey, state.vaultSalt, currentVaultPayload()).catch(() => {});
+function boot(M3X) {
+  M3X.initTheme();
+  M3X.init(document);
+
+  const el = (id) => document.getElementById(id);
+  const qs = (sel, root = document) => root.querySelector(sel);
+  const qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const toast = (msg, opts = {}) => M3X.toast(typeof msg === "string" ? { message: msg, ...opts } : msg);
+  const makeId = (prefix = "id") => `${prefix}_${randomToken(ID_BYTES)}`;
+
+  const locked = hasVault();
+  const initialData = locked
+    ? { sessions: [], snippets: [], macros: [], tunnels: [], keys: [] }
+    : sanitizeVaultData({
+        sessions: readStore(SESSIONS_KEY, DEFAULT_SESSIONS),
+        snippets: readStore(SNIPPETS_KEY, DEFAULT_SNIPPETS),
+        macros: readStore(MACROS_KEY, []),
+        tunnels: readStore(TUNNELS_KEY, []),
+        keys: readStore(KEYS_KEY, []),
+      });
+
+  const state = {
+    route: "dashboard",
+    wsUrl: "",
+    authToken: "",
+    hostLabel: "",
+    shellKind: "auto",
+    cwd: "",
+    settings: { ...DEFAULT_SETTINGS, ...readStore(SETTINGS_KEY, DEFAULT_SETTINGS) },
+    sessions: initialData.sessions,
+    snippets: initialData.snippets,
+    macros: initialData.macros,
+    tunnels: initialData.tunnels,
+    keys: initialData.keys,
+    vaultKey: null,
+    vaultSaltB64: "",
+    vaultIter: 0,
+    pendingImportVault: "",
+    panes: new Map(),
+    activePaneId: "",
+    fileMode: "local",
+    activeFile: "",
+    fileDirty: false,
+    testShell: "unix",
+    multiExec: false,
+    recording: false,
+    recordedKeys: "",
+    editSnippetIdx: null,
+    editTunnelId: null,
+    stagedKey: null,
+    stagedCert: null,
+    vncRfb: null,
+    sessionStatus: new Map(),
+    agentFingerprints: new Set(),
+    agentStatus: "Agent: Offline",
+    monitorPaused: false,
+    monitorTimer: null,
+    idleTimer: null,
+    testAbort: null,
+    setupToken: "",
+    discoveredVms: [],
+  };
+
+  const shadow = createShadowClient();
+  const knownDialogs = new Set();
+  const knownSheets = new Set();
+  let vaultSaveChain = Promise.resolve();
+  let connectSeq = 0;
+  let monitorBusy = false;
+  let pendingConfirm = null;
+  let pendingHostKey = null;
+  let themeRaf = 0;
+
+  const isVaultLocked = () => hasVault() && !state.vaultKey;
+  const isConnected = () => Boolean(state.wsUrl && shadow.isConnected());
+
+  function setFieldValue(inputId, value) {
+    const input = el(inputId);
+    if (!input) return;
+    input.value = value ?? "";
+    const wrap = input.closest(".m3-text-field");
+    if (wrap) M3X.getInstance(wrap, "text-field")?.refresh();
+  }
+
+  function setFieldLabel(inputId, label) {
+    const wrap = el(inputId)?.closest(".m3-text-field");
+    if (wrap) M3X.getInstance(wrap, "text-field")?.setLabel(label);
+  }
+
+  function setFieldError(inputId, hasErr, msg = "") {
+    const wrap = el(inputId)?.closest(".m3-text-field");
+    if (wrap) M3X.getInstance(wrap, "text-field")?.setError(Boolean(hasErr), msg);
+  }
+
+  function syncButtonGroup(groupId, value) {
+    const group = el(groupId);
+    if (!group) return;
+    const item = qsa("[data-value]", group).find((n) => n.dataset.value === String(value));
+    if (item) M3X.getInstance(group, "button-group")?.selectItem(item, { notify: false });
+  }
+
+  function getSelectValue(selectId) {
+    return el(selectId)?.querySelector("input[type=hidden]")?.value ?? "";
+  }
+
+  function syncSelect(selectId, value, options = null) {
+    const root = el(selectId);
+    if (!root) return;
+    const inst = M3X.getInstance(root, "select");
+    const strVal = value == null ? "" : String(value);
+    if (Array.isArray(options)) {
+      const listbox = root.querySelector(".m3-select__listbox");
+      const hidden = root.querySelector("input[type=hidden]");
+      const display = root.querySelector(".m3-select__value");
+      const chosen = options.find((o) => String(o.value) === strVal) ?? options[0];
+      const chosenVal = chosen ? String(chosen.value) : strVal;
+      if (listbox) {
+        listbox.replaceChildren(
+          ...options.map((opt) => {
+            const optVal = String(opt.value);
+            return M3X.el(
+              "li",
+              {
+                class: "m3-select__option",
+                role: "option",
+                tabindex: "-1",
+                "data-value": optVal,
+                "aria-selected": String(optVal === chosenVal),
+              },
+              [M3X.el("span", { class: "m3-select__option-text" }, opt.label)],
+            );
+          }),
+        );
+      }
+      if (hidden) hidden.value = chosenVal;
+      if (display) display.textContent = chosen ? chosen.label : "";
+      inst?.refresh();
+      return;
     }
-    return;
-  }
-  writeStore(key, value);
-}
-
-function refreshVaultUI() {
-  const configured = hasVault();
-  const unlocked = Boolean(state.vaultKey);
-  const pill = el("vault-pill");
-  const submit = el("vault-submit-btn");
-  const lockBtn = el("vault-lock-btn");
-  const desc = el("vault-desc");
-
-  if (!configured) {
-    pill.textContent = "Vault: Off";
-    submit.textContent = "Enable Vault";
-    lockBtn.hidden = true;
-    desc.textContent = "Encrypt saved sessions, tunnels, macros, and snippets locally with AES-256-GCM.";
-  } else if (unlocked) {
-    pill.textContent = "Vault: Unlocked";
-    submit.textContent = "Re-Key";
-    lockBtn.hidden = false;
-    desc.textContent = "Vault is unlocked. Changes auto-encrypt and auto-lock after 15 min idle.";
-  } else {
-    pill.textContent = "Vault: Locked";
-    submit.textContent = "Unlock";
-    lockBtn.hidden = true;
-    desc.textContent = "Enter your master password to decrypt saved sessions, tunnels, and macros.";
-  }
-}
-
-function resetVaultIdleTimer() {
-  if (state.vaultTimer) clearTimeout(state.vaultTimer);
-  if (!state.vaultKey) return;
-  state.vaultTimer = setTimeout(() => lockVaultSession(true), IDLE_LOCK_MS);
-}
-
-function lockVaultSession(dueToIdle = false) {
-  if (!hasVault()) return;
-  state.vaultKey = null;
-  state.vaultSalt = "";
-  if (state.vaultTimer) {
-    clearTimeout(state.vaultTimer);
-    state.vaultTimer = null;
-  }
-  state.sessions = [];
-  state.snippets = [];
-  state.macros = [];
-  state.tunnels = [];
-  renderSessions();
-  renderSnippets();
-  renderMacros();
-  renderTunnels();
-  refreshVaultUI();
-  M3X.toast({ message: dueToIdle ? "Vault auto-locked after 15 min idle" : "Vault locked" });
-}
-
-function detectClientDefaultShell() {
-  return navigator.userAgent.toLowerCase().includes("windows") ? "powershell" : "unix";
-}
-
-function selectInitialOsTab() {
-  const ua = navigator.userAgent.toLowerCase();
-  const idx = ua.includes("mac") ? 1 : ua.includes("linux") ? 2 : 0;
-  M3X.getInstance(el("setup-tabs"), "tabs")?.select(idx);
-}
-
-function readTerminalTheme() {
-  const styles = getComputedStyle(document.documentElement);
-  return {
-    background: styles.getPropertyValue("--md-sys-color-surface-container-lowest").trim(),
-    foreground: styles.getPropertyValue("--md-sys-color-on-surface").trim(),
-    cursor: styles.getPropertyValue("--md-sys-color-primary").trim(),
-    selectionBackground: styles.getPropertyValue("--md-sys-color-secondary-container").trim(),
-  };
-}
-
-// Swappable terminal adapter so xterm.js can be swapped for ghostty-web in one place.
-function createTerminalAdapter(hostEl, onData, onResize) {
-  const term = new Terminal({
-    cursorBlink: true,
-    fontSize: 13,
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-    theme: readTerminalTheme(),
-  });
-  const fit = new FitAddon();
-  term.loadAddon(fit);
-  term.open(hostEl);
-  try {
-    term.loadAddon(new WebglAddon());
-  } catch {
-    // Fallback to canvas renderer when WebGL is unavailable.
-  }
-  fit.fit();
-  term.onData(onData);
-
-  const ro = new ResizeObserver(() => {
-    fit.fit();
-    onResize(term.cols, term.rows);
-  });
-  ro.observe(hostEl);
-
-  return {
-    write: (data, cb) => term.write(data, cb),
-    focus: () => term.focus(),
-    cols: () => term.cols,
-    rows: () => term.rows,
-    applyTheme: () => {
-      term.options.theme = readTerminalTheme();
-    },
-    dispose: () => {
-      ro.disconnect();
-      term.dispose();
-    },
-  };
-}
-
-function setConnectedUI(connected, label) {
-  el("host-pill").classList.toggle("is-online", connected);
-  el("host-badge").textContent = label;
-  el("session-bar").hidden = !connected;
-  el("monitor-bar").hidden = !connected;
-  el("header-connect-btn").hidden = !connected;
-  el("disconnect-btn").hidden = !connected;
-  el("launchpad").hidden = connected;
-  el("pane-grid").hidden = !connected;
-
-  for (const id of CONNECTION_GUARDED_IDS) {
-    el(id).disabled = !connected;
-  }
-}
-
-function focusPane(id) {
-  state.activePaneId = id;
-  for (const [paneId, pane] of state.panes.entries()) {
-    pane.card.classList.toggle("is-focused", paneId === id);
-  }
-  const active = state.panes.get(id);
-  if (active?.sshTarget) {
-    el("sftp-target").value = active.sshTarget;
-    el("sftp-port").value = String(active.sshPort || 22);
-  }
-}
-
-function sendInputToPane(pane, text) {
-  if (pane.ws.readyState !== WebSocket.OPEN) return;
-  pane.ws.send(encodeCommand(CMD_INPUT, text));
-}
-
-function dispatchInput(sourceId, text) {
-  if (state.recording) {
-    state.recordedKeys += text;
-  }
-  if (state.broadcast) {
-    for (const pane of state.panes.values()) {
-      if (pane.multiExec) sendInputToPane(pane, text);
+    if (inst) {
+      inst.value = strVal;
+      inst.refresh();
     }
-    return;
   }
-  const target = state.panes.get(sourceId);
-  if (target) sendInputToPane(target, text);
-}
 
-function startMonitorLoop() {
-  stopMonitorLoop();
-  const tick = async () => {
-    if (state.monitorPaused || !shadow.isConnected()) return;
+  function setChipSelected(chipEl, selected, onGuard = null) {
+    if (!chipEl) return;
+    const inst = M3X.getInstance(chipEl, "chip");
+    if (onGuard) onGuard(true);
     try {
-      const { cpu, ram, disk } = await shadow.probeTelemetry();
-      el("mon-cpu").textContent = `CPU ${cpu}%`;
-      el("mon-ram").textContent = `RAM ${ram}%`;
-      el("mon-disk").textContent = `Disk ${disk}%`;
+      if (inst) inst.setSelected(Boolean(selected));
+    } finally {
+      if (onGuard) onGuard(false);
+    }
+  }
+
+  function setBtnLabel(btn, text) {
+    if (btn) (btn.querySelector(".m3-button__label") || btn).textContent = text;
+  }
+
+  function iconBtn(key, label, onClick, extraCls = "") {
+    const btn = M3X.el("button", {
+      type: "button",
+      class: `m3-icon-button m3-icon-button--standard m3-icon-button--xs${extraCls ? ` ${extraCls}` : ""}`,
+      "aria-label": label,
+      title: label,
+    });
+    if (onClick) btn.addEventListener("click", onClick);
+    btn.append(iconSvg(key, "m3-icon"));
+    return btn;
+  }
+
+  function readGroupValue(ev) {
+    return ev.detail?.value ?? ev.detail?.values?.[0] ?? ev.target?.closest?.("[data-value]")?.dataset?.value ?? "";
+  }
+
+  function selectTab(tabsId, index) {
+    const tabs = el(tabsId);
+    if (!tabs) return;
+    const inst = M3X.getInstance(tabs, "tabs");
+    inst?.select(index);
+    requestAnimationFrame(() => inst?.updateIndicator());
+  }
+
+  function setSwitchChecked(id, checked) {
+    const node = el(id);
+    if (!node) return;
+    const cb = node.matches("input[type=checkbox]") ? node : node.querySelector("input[type=checkbox]");
+    if (!cb) return;
+    const val = Boolean(checked);
+    const sw = cb.closest(".m3-switch");
+    const inst = sw ? M3X.getInstance(sw, "switch") : null;
+    if (inst && Boolean(inst.checked) !== val) {
+      inst.setChecked?.(val);
+    } else {
+      cb.checked = val;
+      cb.setAttribute("aria-checked", String(val));
+    }
+  }
+
+  function closeMatching(selector, extraSet, type, exceptNode) {
+    const combined = extraSet.size ? `${selector}, ${Array.from(extraSet).join(", ")}` : selector;
+    for (const node of new Set(qsa(combined))) {
+      if (node === exceptNode) continue;
+      const inst = M3X.getInstance(node, type);
+      if (inst?.isOpen()) inst.close();
+    }
+  }
+
+  function closeAllOverlays(exceptSel = "") {
+    const exceptNode = exceptSel ? qs(exceptSel) : null;
+    closeMatching(DIALOG_SELECTOR, knownDialogs, "dialog", exceptNode);
+    closeMatching(SHEET_SELECTOR, knownSheets, "sheet", exceptNode);
+  }
+
+  function openDialog(sel) {
+    knownDialogs.add(sel);
+    const node = qs(sel);
+    if (!node) return;
+    closeAllOverlays(sel);
+    if (!M3X.getInstance(node, "dialog")?.isOpen()) M3X.openDialog(sel);
+  }
+
+  function openSheet(sel) {
+    knownSheets.add(sel);
+    const node = qs(sel);
+    if (!node) return;
+    closeAllOverlays(sel);
+    if (!M3X.getInstance(node, "sheet")?.isOpen()) M3X.openSheet(sel);
+  }
+
+  function confirmAction({ title, message, confirmLabel = "Confirm" }) {
+    if (pendingConfirm) pendingConfirm(false);
+    const dlg = el("confirm-dialog");
+    const okBtn = el("confirm-ok-btn");
+    if (!dlg || !okBtn) return Promise.resolve(false);
+    el("confirm-dialog-title").textContent = title;
+    el("confirm-dialog-msg").textContent = message;
+    setBtnLabel(okBtn, confirmLabel);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        pendingConfirm = null;
+        dlg.removeEventListener("click", onClick, true);
+        dlg.removeEventListener("m3x:dialog-close", onClose);
+        resolve(result);
+      };
+      // Capture phase runs before M3X close handlers on the confirm button.
+      const onClick = (ev) => {
+        if (!ev.target.closest?.("#confirm-ok-btn")) return;
+        finish(true);
+        if (M3X.getInstance(dlg, "dialog")?.isOpen()) M3X.closeDialog("#confirm-dialog", "confirm");
+      };
+      const onClose = () => finish(false);
+      pendingConfirm = finish;
+      dlg.addEventListener("click", onClick, true);
+      dlg.addEventListener("m3x:dialog-close", onClose);
+      openDialog("#confirm-dialog");
+    });
+  }
+
+  function showHostKeyDialog({ sess, fp, keyLine, changed, onTrusted }) {
+    const port = Number(sess.port) || DEFAULT_SSH_PORT;
+    pendingHostKey = { sess, keyLine, changed, onTrusted };
+    el("hostkey-dialog-title").textContent = changed ? "Host key changed" : "Trust new host key?";
+    el("hostkey-icon")?.replaceChildren(iconSvg(changed ? "warning" : "key", "m3-icon"));
+    el("hostkey-desc").textContent = changed
+      ? `WARNING: The SSH host key for ${sess.host}:${port} does not match known_hosts. Verify this was an expected reinstall before replacing it.`
+      : `Verify the fingerprint for ${sess.host}:${port} before adding it to known_hosts.`;
+    el("hostkey-fp").textContent = fp || keyLine || "";
+    setBtnLabel(el("hostkey-trust-btn"), changed ? "Replace & Trust" : "Trust & Re-Test");
+    openDialog("#hostkey-dialog");
+  }
+
+  async function copyText(text, label = "Text") {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${label} copied.`);
     } catch {
-      // Skip transient probe errors while host is busy.
-    }
-  };
-  tick();
-  state.monitorTimer = setInterval(tick, MONITOR_INTERVAL_MS);
-}
-
-function stopMonitorLoop() {
-  if (state.monitorTimer) {
-    clearInterval(state.monitorTimer);
-    state.monitorTimer = null;
-  }
-}
-
-function openHost(rawEndpoint, credential, initialSession = null) {
-  let wsUrl;
-  try {
-    wsUrl = normalizeTtydUrl(rawEndpoint);
-  } catch (err) {
-    M3X.toast({ message: err.message });
-    return;
-  }
-
-  disconnectAll(false);
-  state.wsUrl = wsUrl;
-  state.authToken = encodeAuthToken(credential);
-  state.hostLabel = new URL(wsUrl).host;
-
-  shadow
-    .connect(wsUrl, state.authToken, state.testShell)
-    .then(() => startMonitorLoop())
-    .catch(() => {});
-
-  spawnPane(initialSession);
-}
-
-function spawnPane(session = null, overrideCmd = "") {
-  if (!state.wsUrl) return;
-  let bootCmd = overrideCmd;
-  if (!bootCmd && session) {
-    try {
-      bootCmd = buildSessionCommand(session);
-    } catch (err) {
-      M3X.toast({ message: err.message });
-      return;
+      toast("Clipboard unavailable — copy manually.");
     }
   }
 
-  const id = state.nextPaneId++;
-  const label = session ? session.name : state.hostLabel;
-
-  const titleEl = M3X.el("span", { className: "m3-label-large" }, [`#${id} · ${label}`]);
-  const statusEl = M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal" }, ["CONNECTING"]);
-
-  const multiCb = M3X.el("input", { type: "checkbox", checked: true, "aria-label": `Include pane ${id} in MultiExec` });
-  const multiWrap = M3X.el("label", { className: "term-multi-pick", hidden: !state.broadcast }, [multiCb, "Sync"]);
-
-  const logBtn = M3X.el(
-    "button",
-    {
-      type: "button",
-      className: "m3-button m3-button--text m3-button--xs term-pane__hover-btn",
-      "aria-label": `Download log for pane ${id}`,
-    },
-    [M3X.el("span", { className: "m3-button__label" }, ["Log"])]
-  );
-
-  const closeBtn = M3X.el(
-    "button",
-    {
-      type: "button",
-      className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs term-pane__close",
-      "aria-label": `Close pane ${id}`,
-    },
-    ["×"]
-  );
-
-  const bar = M3X.el("div", { className: "term-pane__bar" }, [
-    M3X.el("div", { className: "term-pane__meta" }, [titleEl, statusEl]),
-    M3X.el("div", { className: "term-pane__actions" }, [multiWrap, logBtn, closeBtn]),
-  ]);
-  const body = M3X.el("div", { className: "term-pane__body" });
-  const card = M3X.el("article", { className: "term-pane" }, [bar, body]);
-
-  setConnectedUI(true, state.hostLabel);
-  el("pane-grid").appendChild(card);
-  M3X.init(card);
-
-  const ws = new WebSocket(state.wsUrl, [TTYD_SUBPROTOCOL]);
-  ws.binaryType = "arraybuffer";
-
-  const sshTarget = session?.protocol === "ssh"
-    ? (session.alias || (session.user ? `${session.user}@${session.host}` : session.host))
-    : "";
-
-  const pane = {
-    id,
-    label,
-    sshTarget,
-    sshPort: session?.port || 22,
-    ws,
-    card,
-    titleEl,
-    statusEl,
-    multiWrap,
-    multiExec: true,
-    adapter: null,
-    highlighter: createSyntaxHighlighter(),
-    transcript: createTranscript(),
-    pendingBytes: 0,
-    paused: false,
-    shellKind: state.testShell,
-    listeners: new Set(),
-  };
-
-  multiCb.addEventListener("change", () => {
-    pane.multiExec = multiCb.checked;
-  });
-
-  logBtn.addEventListener("click", () => {
-    const safeName = pane.label.replace(/[^A-Za-z0-9._-]+/g, "_");
-    downloadTextFile(`webterm-${safeName}-pane${id}.txt`, pane.transcript.read());
-    M3X.toast({ message: `Saved pane #${id} log` });
-  });
-
-  pane.adapter = createTerminalAdapter(
-    body,
-    (data) => dispatchInput(id, data),
-    (cols, rows) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(encodeResize(cols, rows));
-      }
-    }
-  );
-
-  card.addEventListener("pointerdown", () => focusPane(id));
-  closeBtn.addEventListener("click", () => removePane(id));
-
-  ws.addEventListener("open", () => {
-    statusEl.textContent = "LIVE";
-    ws.send(encodeInitFrame(state.authToken, pane.adapter.cols(), pane.adapter.rows()));
-    pane.adapter.focus();
-    focusPane(id);
-    if (bootCmd) {
-      setTimeout(() => sendInputToPane(pane, `${bootCmd}\r`), SESSION_CMD_DELAY_MS);
-    }
-  });
-
-  ws.addEventListener("message", (ev) => {
-    if (!(ev.data instanceof ArrayBuffer)) return;
-    const frame = decodeServerFrame(ev.data);
-    if (!frame) return;
-
-    if (frame.cmd === SRV_OUTPUT) {
-      const len = frame.payload.byteLength;
-      pane.pendingBytes += len;
-      if (!pane.paused && pane.pendingBytes >= FLOW_HIGH_WATER && ws.readyState === WebSocket.OPEN) {
-        pane.paused = true;
-        ws.send(encodeCommand(CMD_PAUSE));
-      }
-
-      const chunkText = decodeText(frame.payload);
-      pane.transcript.append(chunkText);
-      const rendered = state.syntaxEnabled ? pane.highlighter.transform(chunkText) : frame.payload;
-
-      pane.adapter.write(rendered, () => {
-        pane.pendingBytes = Math.max(0, pane.pendingBytes - len);
-        if (pane.paused && pane.pendingBytes <= FLOW_LOW_WATER && ws.readyState === WebSocket.OPEN) {
-          pane.paused = false;
-          ws.send(encodeCommand(CMD_RESUME));
-        }
-      });
-
-      for (const listener of pane.listeners) {
-        listener(chunkText);
-      }
-      const exitCode = parseShellExit(chunkText);
-      if (exitCode !== null) {
-        statusEl.textContent = exitCode === 0 ? "OK" : `ERR ${exitCode}`;
-      }
-      const cwd = parseCwdSignal(chunkText);
-      if (state.fileMode === "local" && cwd && cwd !== state.cwd) {
-        state.cwd = cwd;
-        el("cwd-input").value = cwd;
-        if (!el("files-sheet").hidden) refreshFileList(cwd);
-      }
-      return;
-    }
-
-    if (frame.cmd === SRV_SET_TITLE) {
-      const title = decodeText(frame.payload).trim();
-      if (title) {
-        titleEl.textContent = `#${id} · ${title}`;
-        pane.shellKind = detectShellKind(title);
-        if (state.activePaneId === id) syncTestShellSelector(pane.shellKind);
-      }
-    }
-  });
-
-  ws.addEventListener("error", () => {
-    M3X.toast({ message: `Cannot reach ttyd at ${state.hostLabel}` });
-  });
-
-  ws.addEventListener("close", (ev) => {
-    if (!state.panes.has(id)) return;
-    if (ev.code !== 1000) {
-      M3X.toast({ message: `Pane #${id} closed (${ev.code})` });
-    }
-    removePane(id);
-  });
-
-  state.panes.set(id, pane);
-  focusPane(id);
-}
-
-function removePane(id) {
-  const pane = state.panes.get(id);
-  if (!pane) return;
-  state.panes.delete(id);
-  if (pane.ws.readyState === WebSocket.OPEN || pane.ws.readyState === WebSocket.CONNECTING) {
-    pane.ws.close(1000, "closed by user");
-  }
-  pane.adapter.dispose();
-  pane.card.remove();
-
-  if (state.panes.size === 0) {
-    cleanupConnection();
-  } else if (state.activePaneId === id) {
-    focusPane(state.panes.keys().next().value);
-  }
-}
-
-function cleanupConnection() {
-  if (state.testAbort) {
-    state.testAbort.abort();
-    state.testAbort = null;
-  }
-  stopMonitorLoop();
-  tunnelMgr.stopAll();
-  shadow.disconnect();
-  state.activePaneId = null;
-  setConnectedUI(false, "Offline");
-}
-
-function disconnectAll(notify = true) {
-  for (const id of [...state.panes.keys()]) {
-    removePane(id);
-  }
-  cleanupConnection();
-  if (notify) M3X.toast({ message: "Disconnected" });
-}
-
-function showDoctor(status, message, copyCmd = "") {
-  const banner = el("doctor-banner");
-  const badge = el("doctor-badge");
-  badge.classList.remove("term-check-badge--pass", "term-check-badge--fail", "m3-badge--tonal");
-  if (status === "pass") {
-    badge.textContent = "OK";
-    badge.classList.add("term-check-badge--pass");
-  } else if (status === "fail") {
-    badge.textContent = "FIX NEEDED";
-    badge.classList.add("term-check-badge--fail");
-  } else {
-    badge.textContent = "TESTING";
-    badge.classList.add("m3-badge--tonal");
-  }
-  el("doctor-msg").textContent = message;
-  const cmdWrap = el("doctor-cmd-wrap");
-  if (copyCmd) {
-    el("doctor-cmd").textContent = copyCmd;
-    cmdWrap.hidden = false;
-  } else {
-    cmdWrap.hidden = true;
-  }
-  banner.hidden = false;
-}
-
-async function runAwsDoctor(sess) {
-  if (!shadow.isConnected()) {
-    showDoctor("fail", "Connect to your local terminal bridge first to run server checks.");
-    return;
-  }
-  showDoctor("run", `Testing ${sess.name} (${sess.host})...`);
-  try {
-    const res = await shadow.diagnoseSsh({
-      alias: sess.alias,
-      host: sess.host,
-      user: sess.user,
-      port: sess.port,
-    });
-    const port = sess.port || 22;
-    const isLan = res.isLan || isPrivateLanHost(sess.host);
-    if (res.ok) {
-      showDoctor("pass", `Connected cleanly to ${sess.name}! Shell, Remote SFTP, and Tunnels are ready.`);
-      return;
-    }
-    if (res.code === "PORT_REFUSED") {
-      const bootCmd = `sudo apt update && sudo apt install -y openssh-server && sudo ufw allow ${port}`;
-      showDoctor("fail", `${sess.host} is reachable, but SSH (port ${port}) is off. Run inside Ubuntu:`, bootCmd);
-      return;
-    }
-    if (res.code === "PORT_BLOCKED") {
-      if (isLan) {
-        showDoctor("fail", `Windows cannot reach ${sess.host}:${port}. In VirtualBox → Settings → Network, switch to Bridged Adapter (or add NAT Port Forwarding 127.0.0.1:2222 → 22).`);
-        return;
-      }
-      const ipNote = res.ip ? ` from your IP (${res.ip})` : "";
-      showDoctor("fail", `Port ${port} is blocked — open AWS Security Group Inbound TCP ${port}${ipNote}.`);
-      return;
-    }
-    if (res.code === "HOST_KEY" && res.keyLine) {
-      state.pendingHostKey = { sess, keyLine: res.keyLine };
-      el("hostkey-fp").textContent = res.fp || res.keyLine;
-      showDoctor("fail", "New server fingerprint detected — confirm trust in the popup to continue.");
-      M3X.openDialog("#hostkey-dialog");
-      return;
-    }
-    if (res.code === "AUTH_DENIED") {
-      if (isLan) {
-        showDoctor("fail", `SSH is live on ${sess.host}! Click Pair on this VM to enter your password once and unlock passwordless Shell, SFTP Files, and Tunnels.`);
-        return;
-      }
-      const u = sess.user || "default user";
-      showDoctor("fail", `Key rejected for "${u}" — try switching username (ubuntu / ec2-user) or re-dropping your .pem key.`);
-      return;
-    }
-    showDoctor("fail", res.detail || "Unable to reach server.");
-  } catch (err) {
-    showDoctor("fail", err.message);
-  }
-}
-
-async function pairVmSession(sess) {
-  if (!shadow.isConnected()) {
-    M3X.toast({ message: "Connect to your local terminal bridge first" });
-    return;
-  }
-  showDoctor("run", `Preparing Ed25519 key for ${sess.name}...`);
-  try {
-    const { pubKey, keyPath } = await shadow.ensureLocalEd25519Key();
-    const alias = sess.alias || makeSshAlias(sess.name, sess.host);
-    await shadow.installSshKeyAndConfig({
-      alias,
-      host: sess.host,
-      user: sess.user,
-      port: sess.port,
-      jump: sess.jump,
-      identityFile: keyPath,
-    });
-    sess.alias = alias;
-    sess.keyName = "id_ed25519";
-    persistWorkspace(SESSIONS_KEY, state.sessions);
-    renderSessions();
-
-    const pairCmd = buildPairVmCommand(sess, pubKey);
-    M3X.closeSheet("#sessions-sheet");
-    spawnPane({ ...sess, name: `Pair · ${sess.name}` }, pairCmd);
-    M3X.toast({ message: "Enter your VM password once — pairing completes automatically" });
-  } catch (err) {
-    showDoctor("fail", `Pairing failed: ${err.message}`);
-  }
-}
-
-async function discoverAndRenderVms() {
-  if (!shadow.isConnected()) {
-    M3X.toast({ message: "Connect to your local terminal bridge first" });
-    return;
-  }
-  const btn = el("find-vms-btn");
-  btn.disabled = true;
-  try {
-    const vms = await shadow.discoverLocalVms();
-    const wrap = el("discovered-vms-wrap");
-    const list = el("discovered-vms-list");
-    list.textContent = "";
-    if (!vms.length) {
-      wrap.hidden = true;
-      M3X.toast({ message: "No running VirtualBox VMs or WSL distros found" });
-      return;
-    }
-    for (const vm of vms) {
-      const sub = vm.protocol === "wsl"
-        ? `WSL distro · ${vm.distro}`
-        : `${vm.source} · ${vm.host || "IP not reported (add Guest Additions or enter IP)"}`;
-      const btnRow = M3X.el("button", { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" }, [
-        M3X.el("span", { className: "m3-list-item__content" }, [
-          M3X.el("span", { className: "m3-list-item__headline" }, [vm.name]),
-          M3X.el("span", { className: "m3-list-item__supporting" }, [sub]),
-        ]),
-        M3X.el("span", { className: "m3-list-item__trailing" }, [
-          M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal" }, ["+ Add"]),
-        ]),
-      ]);
-      btnRow.addEventListener("click", () => {
-        if (vm.protocol === "wsl") {
-          state.sessions.push({
-            id: `s-${Date.now()}`,
-            protocol: "wsl",
-            folder: "Local VMs",
-            name: vm.name,
-            distro: vm.distro,
-          });
-          persistWorkspace(SESSIONS_KEY, state.sessions);
-          renderSessions();
-          M3X.toast({ message: `Added ${vm.name}` });
-          return;
-        }
-        el("sess-name").value = vm.name;
-        el("sess-host").value = vm.host || "";
-        el("sess-folder").value = "Local VMs";
-        el("sess-advanced").open = true;
-        el("session-form").closest("details").open = true;
-        el("sess-user").focus();
-        M3X.toast({ message: `Filled ${vm.name} — enter Ubuntu username and click Save` });
-      });
-      list.appendChild(M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [btnRow]));
-    }
-    wrap.hidden = false;
-    M3X.init(list);
-  } catch (err) {
-    M3X.toast({ message: `VM lookup failed: ${err.message}` });
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function populatePreviewVmSelect() {
-  const sel = el("preview-vm-select");
-  sel.textContent = "";
-  const sshList = state.sessions.filter((s) => s.protocol === "ssh" && (s.alias || s.host));
-  if (!sshList.length) {
-    sel.appendChild(M3X.el("option", { value: "" }, ["No SSH / VM sessions saved"]));
-    el("preview-forward-btn").disabled = true;
-    return;
-  }
-  el("preview-forward-btn").disabled = !state.wsUrl;
-  for (const s of sshList) {
-    sel.appendChild(M3X.el("option", { value: s.id }, [`${s.name} (${s.host})`]));
-  }
-}
-
-function openSessionFiles(sess) {
-  const target = sess.alias || (sess.user ? `${sess.user}@${sess.host}` : sess.host);
-  state.fileMode = "sftp";
-  for (const btn of el("files-mode-group").querySelectorAll(".m3-button-group__item")) {
-    const active = btn.dataset.value === "sftp";
-    btn.setAttribute("aria-checked", String(active));
-    btn.classList.toggle("is-selected", active);
-  }
-  el("sftp-target-box").hidden = false;
-  el("sftp-target").value = target;
-  el("sftp-port").value = String(sess.port || 22);
-  el("cwd-input").value = "~";
-  M3X.closeSheet("#sessions-sheet");
-  M3X.openSheet("#files-sheet");
-}
-
-function openSessionTunnel(sess) {
-  el("tun-name").value = `${sess.name} Forward`;
-  el("tun-ssh-host").value = sess.alias || sess.host;
-  el("tun-ssh-user").value = sess.alias ? "" : (sess.user || "");
-  M3X.closeSheet("#sessions-sheet");
-  M3X.openSheet("#tunnels-sheet");
-}
-
-function renderSessions() {
-  const host = el("sessions-tree");
-  host.textContent = "";
-  const grouped = new Map();
-  for (const sess of state.sessions) {
-    const folder = sess.folder || "General";
-    if (!grouped.has(folder)) grouped.set(folder, []);
-    grouped.get(folder).push(sess);
-  }
-
-  for (const [folder, items] of grouped.entries()) {
-    host.appendChild(M3X.el("h3", { className: "m3-label-medium term-folder-title" }, [folder]));
-    const ul = M3X.el("ul", { className: "m3-list m3-list--segmented", role: "list" });
-
-    for (const sess of items) {
-      const keyTag = sess.keyName ? ` · ${sess.keyName}` : "";
-      const sub =
-        sess.protocol === "ssh"
-          ? `${sess.user ? `${sess.user}@` : ""}${sess.host}${keyTag}`
-          : sess.protocol.toUpperCase();
-
-      const actions = [];
-      if (sess.protocol === "ssh") {
-        const makeMicro = (text, aria, onClick) => {
-          const b = M3X.el("button", { type: "button", className: "m3-button m3-button--text m3-button--xs", "aria-label": aria }, [
-            M3X.el("span", { className: "m3-button__label" }, [text]),
-          ]);
-          b.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            onClick();
-          });
-          return b;
-        };
-        actions.push(makeMicro("Test", `Test ${sess.name}`, () => runAwsDoctor(sess)));
-        if (isPrivateLanHost(sess.host) && !sess.keyName) {
-          actions.push(makeMicro("Pair", `Pair Ed25519 key with ${sess.name}`, () => pairVmSession(sess)));
-        }
-        actions.push(makeMicro("Files", `Browse SFTP files on ${sess.name}`, () => openSessionFiles(sess)));
-        actions.push(makeMicro("Tun", `Create SSH tunnel via ${sess.name}`, () => openSessionTunnel(sess)));
-      }
-
-      const delBtn = M3X.el(
-        "button",
-        { type: "button", className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs", "aria-label": `Delete ${sess.name}` },
-        ["×"]
-      );
-      delBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        state.sessions = state.sessions.filter((s) => s.id !== sess.id);
-        persistWorkspace(SESSIONS_KEY, state.sessions);
-        renderSessions();
-      });
-      actions.push(delBtn);
-
-      const launchBtn = M3X.el(
-        "button",
-        { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" },
-        [
-          M3X.el("span", { className: "m3-list-item__content" }, [
-            M3X.el("span", { className: "m3-list-item__headline" }, [sess.name]),
-            M3X.el("span", { className: "m3-list-item__supporting" }, [sub]),
-          ]),
-          M3X.el("span", { className: "m3-list-item__trailing term-sess-actions" }, actions),
-        ]
-      );
-
-      launchBtn.addEventListener("click", () => {
-        M3X.closeSheet("#sessions-sheet");
-        if (sess.protocol === "vnc") {
-          openVncSession(sess);
-          return;
-        }
-        if (state.wsUrl) {
-          spawnPane(sess);
-        } else {
-          openHost(el("lp-endpoint").value, el("lp-secret").value, sess);
-        }
-      });
-
-      ul.appendChild(M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [launchBtn]));
-    }
-    host.appendChild(ul);
-  }
-  M3X.init(host);
-}
-
-async function refreshFileList(dirPath) {
-  if (!shadow.isConnected()) {
-    M3X.toast({ message: "Host file channel is connecting..." });
-    return;
-  }
-  const isRemote = state.fileMode === "sftp";
-  const target = el("sftp-target").value.trim();
-  const port = Number(el("sftp-port").value) || 22;
-  try {
-    const res = isRemote
-      ? await shadow.listRemoteDir(target, port, dirPath || "~")
-      : await shadow.listDir(dirPath);
-    state.cwd = res.path;
-    el("cwd-input").value = res.path;
-    const list = el("file-list");
-    list.textContent = "";
-
-    const joinPath = (base, name) => (base.includes("\\") ? `${base.replace(/\\+$/, "")}\\${name}` : `${base.replace(/\/+$/, "")}/${name}`);
-    const makeRow = (name, sub, onClick) => {
-      const btn = M3X.el("button", { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" }, [
-        M3X.el("span", { className: "m3-list-item__content" }, [
-          M3X.el("span", { className: "m3-list-item__headline" }, [name]),
-          M3X.el("span", { className: "m3-list-item__supporting" }, [sub]),
-        ]),
-      ]);
-      btn.addEventListener("click", onClick);
-      return M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [btn]);
+  function renderSetupCommands() {
+    const token = state.setupToken;
+    const credFlag = token ? ` -c "wt:${token}"` : "";
+    const cmds = {
+      "cmd-win-dl": `Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VER}/ttyd.win32.exe" -OutFile "$HOME\\ttyd.exe"; Unblock-File "$HOME\\ttyd.exe"`,
+      "cmd-win-run": `& "$HOME\\ttyd.exe" -W -i 127.0.0.1 -p 7681 -w C:\\${credFlag} C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+      "cmd-mac-dl": "brew install ttyd",
+      "cmd-mac-run": `ttyd -W -i 127.0.0.1 -p 7681${credFlag} zsh -l`,
+      "cmd-lin-dl": "sudo apt-get update && sudo apt-get install -y ttyd",
+      "cmd-lin-run": `ttyd -W -i 127.0.0.1 -p 7681${credFlag} bash -l`,
+      "cmd-rem-dl": `Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$HOME\\cloudflared.exe"`,
+      "cmd-rem-run": `& "$HOME\\cloudflared.exe" tunnel --url http://127.0.0.1:7681`,
     };
-
-    list.appendChild(makeRow("..", "Parent folder", () => refreshFileList(joinPath(res.path, ".."))));
-    for (const entry of res.entries || []) {
-      const full = joinPath(res.path, entry.name);
-      list.appendChild(
-        makeRow(entry.name, entry.isDir ? "Folder" : `${entry.size} B`, async () => {
-          if (entry.isDir) {
-            refreshFileList(full);
-          } else {
-            try {
-              const text = isRemote
-                ? await shadow.readRemoteFile(target, port, full)
-                : await shadow.readFile(full);
-              state.activeFile = full;
-              el("editor-path").textContent = entry.name;
-              el("editor-area").value = text;
-              el("editor-box").hidden = false;
-            } catch (err) {
-              M3X.toast({ message: err.message });
-            }
-          }
-        })
-      );
+    for (const [id, text] of Object.entries(cmds)) {
+      const node = el(id);
+      if (node) node.textContent = text;
     }
-    M3X.init(list);
-  } catch (err) {
-    M3X.toast({ message: `Files error: ${err.message}` });
+    for (const node of qsa("#dash-setup-card [data-setup-cmd]")) {
+      const key = node.dataset.setupCmd;
+      const text = cmds[key] ?? cmds[`cmd-${key}`];
+      if (text !== undefined) node.textContent = text;
+    }
   }
-}
 
-function disconnectVnc() {
-  if (state.vncRfb) {
+  function openSetupDialog() {
+    renderSetupCommands();
+    openDialog("#setup-dialog");
+  }
+
+  function showDoctorBanner(status, message, { copyCmd = "", showIpLink = false } = {}) {
+    const banner = el("banner-doctor");
+    if (!banner) return;
+    if (!status || !message) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    banner.classList.toggle("m3-banner--error", status === "fail");
+    banner.classList.toggle("m3-banner--tonal", status !== "fail");
+    const msgEl = el("doctor-msg");
+    if (msgEl) msgEl.textContent = message;
+    const copyBtn = el("doctor-copy-btn");
+    if (copyBtn) {
+      copyBtn.hidden = !copyCmd;
+      copyBtn.dataset.copyCmd = copyCmd;
+    }
+    const ipLink = el("doctor-ip-link");
+    if (ipLink) ipLink.hidden = !showIpLink;
+    if (state.route !== "dashboard") toast(message);
+  }
+
+  function syncNavControl(id, type, route) {
+    const nav = el(id);
+    const item = nav?.querySelector(`[data-value=${route}]`);
+    if (item) M3X.getInstance(nav, type)?.setActive(item, { emit: false });
+  }
+
+  function navigate(route, { updateHash = true } = {}) {
+    if (!ROUTES.includes(route)) return;
+    const prevRoute = state.route;
+    if (prevRoute && prevRoute !== route) ctx.workspaceApi?.onRouteLeave(prevRoute);
+    state.route = route;
+    for (const sec of qsa("section[data-route]")) sec.hidden = sec.dataset.route !== route;
+    el("main-content")?.classList.toggle("term-main--console", route === "console");
+    const titleEl = el("app-bar-title");
+    if (titleEl) titleEl.textContent = ROUTE_TITLES[route];
+    syncNavControl("nav-rail", "navigation-rail", route);
+    syncNavControl("mobile-nav", "navigation-bar", route);
+    if (updateHash && location.hash !== `#${route}`) location.hash = `#${route}`;
+    ctx.workspaceApi?.onRouteEnter(route);
+    if (route === "console") {
+      ctx.consoleApi?.refitAll();
+      if (state.activePaneId) ctx.consoleApi?.focusPane(state.activePaneId);
+    }
+  }
+
+  function stopMonitorLoop() {
+    if (state.monitorTimer) {
+      clearInterval(state.monitorTimer);
+      state.monitorTimer = null;
+    }
+  }
+
+  async function pollTelemetry() {
+    if (monitorBusy || state.monitorPaused || !isConnected() || shadow.isBusy()) return;
+    monitorBusy = true;
     try {
-      state.vncRfb.disconnect();
+      const data = await shadow.probeTelemetry();
+      if (data) ctx.dashboardApi?.updateTelemetry(data);
     } catch {
-      // already disconnected
+      // Ignore transient telemetry errors while keeping active sessions alive.
+    } finally {
+      monitorBusy = false;
     }
-    state.vncRfb = null;
-  }
-  el("vnc-cad-btn").disabled = true;
-}
-
-async function connectVnc(url, password) {
-  disconnectVnc();
-  const screen = el("vnc-screen");
-  screen.textContent = "";
-  try {
-    const mod = await import(NOVNC_RFB_CDN);
-    const RFB = mod.default;
-    const rfb = new RFB(screen, url, password ? { credentials: { password } } : {});
-    rfb.scaleViewport = true;
-    rfb.resizeSession = true;
-    rfb.addEventListener("connect", () => {
-      el("vnc-cad-btn").disabled = false;
-      M3X.toast({ message: "VNC connected" });
-    });
-    rfb.addEventListener("disconnect", () => {
-      el("vnc-cad-btn").disabled = true;
-    });
-    state.vncRfb = rfb;
-  } catch (err) {
-    M3X.toast({ message: `VNC error: ${err.message}` });
-  }
-}
-
-function openVncSession(sess) {
-  try {
-    el("vnc-url").value = normalizeVncUrl(sess.host, sess.port);
-  } catch (err) {
-    M3X.toast({ message: err.message });
-    return;
-  }
-  M3X.openDialog("#vnc-dialog");
-}
-
-function renderTunnels() {
-  const list = el("tunnel-list");
-  list.textContent = "";
-  if (state.tunnels.length === 0) {
-    list.appendChild(
-      M3X.el("li", { className: "m3-list-item m3-list-item--one-line" }, [
-        M3X.el("div", { className: "m3-list-item__action" }, [
-          M3X.el("span", { className: "m3-list-item__supporting" }, ["No tunnels saved yet."]),
-        ]),
-      ])
-    );
-    return;
   }
 
-  for (const tun of state.tunnels) {
-    const live = tunnelMgr.getState(tun.id);
-    const isOn = Boolean(live);
-    const spec =
-      tun.type === "D"
-        ? `SOCKS :${tun.localPort} via ${tun.sshHost}`
-        : `-${tun.type} :${tun.localPort} → ${tun.remoteHost}:${tun.remotePort} (${tun.sshHost})`;
-
-    const toggleBtn = M3X.el(
-      "button",
-      { type: "button", className: `m3-button m3-button--xs ${isOn ? "m3-button--filled" : "m3-button--outlined"}` },
-      [M3X.el("span", { className: "m3-button__label" }, [isOn ? (live.status === "error" ? "Err · Stop" : "Stop") : "Start"])]
-    );
-    toggleBtn.addEventListener("click", () => {
-      if (isOn) {
-        tunnelMgr.stop(tun.id);
-      } else {
-        try {
-          tunnelMgr.start(tun, state.wsUrl, state.authToken);
-        } catch (err) {
-          M3X.toast({ message: err.message });
-        }
-      }
-    });
-
-    const delBtn = M3X.el(
-      "button",
-      { type: "button", className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs", "aria-label": `Delete ${tun.name}` },
-      ["×"]
-    );
-    delBtn.addEventListener("click", () => {
-      tunnelMgr.stop(tun.id);
-      state.tunnels = state.tunnels.filter((t) => t.id !== tun.id);
-      persistWorkspace(TUNNELS_KEY, state.tunnels);
-      renderTunnels();
-    });
-
-    const row = M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [
-      M3X.el("div", { className: "m3-list-item__action" }, [
-        M3X.el("span", { className: "m3-list-item__content" }, [
-          M3X.el("span", { className: "m3-list-item__headline" }, [tun.name]),
-          M3X.el("span", { className: "m3-list-item__supporting" }, [live?.lastLog || spec]),
-        ]),
-        M3X.el("span", { className: "m3-list-item__trailing" }, [toggleBtn, delBtn]),
-      ]),
-    ]);
-    list.appendChild(row);
-  }
-  M3X.init(list);
-}
-
-function renderMacros() {
-  const list = el("macro-list");
-  list.textContent = "";
-  if (state.macros.length === 0) {
-    list.appendChild(
-      M3X.el("li", { className: "m3-list-item m3-list-item--one-line" }, [
-        M3X.el("div", { className: "m3-list-item__action" }, [
-          M3X.el("span", { className: "m3-list-item__supporting" }, ["No recorded macros yet."]),
-        ]),
-      ])
-    );
-    return;
+  function restartMonitorLoop() {
+    stopMonitorLoop();
+    if (!isConnected()) return;
+    const intervalMs = Math.max(MIN_POLL_MS, Number(state.settings.pollMs) || DEFAULT_SETTINGS.pollMs);
+    pollTelemetry();
+    state.monitorTimer = setInterval(pollTelemetry, intervalMs);
   }
 
-  for (const macro of state.macros) {
-    const delBtn = M3X.el(
-      "button",
-      { type: "button", className: "m3-icon-button m3-icon-button--standard m3-icon-button--xs", "aria-label": `Delete ${macro.name}` },
-      ["×"]
-    );
-    delBtn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      state.macros = state.macros.filter((m) => m.id !== macro.id);
-      persistWorkspace(MACROS_KEY, state.macros);
-      renderMacros();
-    });
-
-    const preview = macro.keys.replace(/\r/g, " ↵ ").slice(0, 64);
-    const btn = M3X.el("button", { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" }, [
-      M3X.el("span", { className: "m3-list-item__content" }, [
-        M3X.el("span", { className: "m3-list-item__headline" }, [macro.name]),
-        M3X.el("span", { className: "m3-list-item__supporting" }, [preview]),
-      ]),
-      M3X.el("span", { className: "m3-list-item__trailing" }, [delBtn]),
-    ]);
-    btn.addEventListener("click", () => {
-      const targetId = state.activePaneId ?? state.panes.keys().next().value;
-      if (targetId === undefined) return;
-      dispatchInput(targetId, macro.keys);
-      M3X.closeSheet("#snippets-sheet");
-      state.panes.get(targetId)?.adapter.focus();
-    });
-    list.appendChild(M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [btn]));
-  }
-  M3X.init(list);
-}
-
-function toggleMacroRecording() {
-  const btn = el("record-macro-btn");
-  const label = el("record-macro-label");
-  if (!state.recording) {
-    state.recording = true;
-    state.recordedKeys = "";
-    btn.setAttribute("aria-pressed", "true");
-    btn.classList.add("term-recording");
-    label.textContent = "Stop Rec";
-    M3X.toast({ message: "Recording keystrokes... click Stop Rec to save" });
-    return;
+  function toggleMonitorPaused() {
+    state.monitorPaused = !state.monitorPaused;
+    const label = el("mon-toggle-label");
+    if (label) label.textContent = state.monitorPaused ? "Resume" : "Pause";
+    el("mon-toggle-btn")?.setAttribute("aria-pressed", String(state.monitorPaused));
+    if (!state.monitorPaused) pollTelemetry();
   }
 
-  state.recording = false;
-  btn.setAttribute("aria-pressed", "false");
-  btn.classList.remove("term-recording");
-  label.textContent = "Record";
-
-  if (!state.recordedKeys) {
-    M3X.toast({ message: "No keystrokes recorded" });
-    return;
-  }
-  const name = `Macro #${state.macros.length + 1}`;
-  state.macros.unshift({ id: `m-${Date.now()}`, name, keys: state.recordedKeys });
-  state.recordedKeys = "";
-  persistWorkspace(MACROS_KEY, state.macros);
-  renderMacros();
-  M3X.toast({ message: `Saved ${name} in Macros` });
-}
-
-function syncTestShellSelector(kind) {
-  state.testShell = kind;
-  const group = el("selftest-shell-group");
-  for (const btn of group.querySelectorAll(".m3-button-group__item")) {
-    const active = btn.dataset.value === kind;
-    btn.setAttribute("aria-checked", String(active));
-    btn.classList.toggle("is-selected", active);
-  }
-  renderSelfTestIdle();
-}
-
-function renderSelfTestIdle() {
-  const list = el("selftest-list");
-  list.textContent = "";
-  const defs = getCheckDefinitions(state.testShell);
-  for (const def of defs) {
-    const badge = M3X.el("span", { className: "m3-badge m3-badge--text m3-badge--tonal", "data-check-badge": def.id }, ["IDLE"]);
-    const detail = M3X.el("span", { className: "m3-list-item__supporting", "data-check-detail": def.id }, ["Waiting to run"]);
-    const row = M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [
-      M3X.el("div", { className: "m3-list-item__action" }, [
-        M3X.el("span", { className: "m3-list-item__content" }, [
-          M3X.el("span", { className: "m3-list-item__headline" }, [def.name]),
-          detail,
-        ]),
-        M3X.el("span", { className: "m3-list-item__trailing" }, [badge]),
-      ]),
-    ]);
-    list.appendChild(row);
-  }
-  el("selftest-summary").textContent = `Ready · ${defs.length} checks`;
-  M3X.getInstance(el("selftest-progress"), "progress-indicator")?.setValue(0);
-}
-
-function updateCheckRow(id, status, detail) {
-  const badge = el("selftest-list").querySelector(`[data-check-badge="${id}"]`);
-  const detailEl = el("selftest-list").querySelector(`[data-check-detail="${id}"]`);
-  if (detailEl) detailEl.textContent = detail;
-  if (!badge) return;
-  badge.classList.remove("term-check-badge--pass", "term-check-badge--fail", "m3-badge--tonal");
-  if (status === "pass") {
-    badge.textContent = "PASS";
-    badge.classList.add("term-check-badge--pass");
-  } else if (status === "fail") {
-    badge.textContent = "FAIL";
-    badge.classList.add("term-check-badge--fail");
-  } else {
-    badge.textContent = "RUN";
-    badge.classList.add("m3-badge--tonal");
-  }
-}
-
-async function startSelfTest() {
-  const targetId = state.activePaneId ?? state.panes.keys().next().value;
-  const pane = state.panes.get(targetId);
-  if (!pane || pane.ws.readyState !== WebSocket.OPEN) {
-    M3X.toast({ message: "Connect a live terminal pane first" });
-    return;
+  function setBadge(id, count) {
+    const node = el(id);
+    if (!node) return;
+    node.hidden = count <= 0;
+    node.textContent = count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count);
   }
 
-  if (state.testAbort) state.testAbort.abort();
-  const controller = new AbortController();
-  state.testAbort = controller;
-
-  const runBtn = el("run-selftest-btn");
-  runBtn.disabled = true;
-  renderSelfTestIdle();
-  const progress = M3X.getInstance(el("selftest-progress"), "progress-indicator");
-
-  const { passed, total } = await runSelfTestSuite({
-    kind: state.testShell,
-    send: (cmd) => sendInputToPane(pane, cmd),
-    subscribe: (fn) => {
-      pane.listeners.add(fn);
-      return () => pane.listeners.delete(fn);
-    },
-    signal: controller.signal,
-    onUpdate: ({ index, total: count, id, status, detail }) => {
-      updateCheckRow(id, status, detail);
-      progress?.setValue(Math.round((index / count) * 100));
-      el("selftest-summary").textContent = `Testing ${index} / ${count}...`;
-    },
-  });
-
-  runBtn.disabled = false;
-  if (state.testAbort === controller) state.testAbort = null;
-
-  el("selftest-summary").textContent = `${passed} / ${total} passed`;
-  M3X.toast({
-    message: passed === total ? `All ${total} checks passed` : `${passed} of ${total} checks passed`,
-  });
-}
-
-function renderSnippets() {
-  const list = el("snippet-list");
-  list.textContent = "";
-  for (const snippet of state.snippets) {
-    const btn = M3X.el(
-      "button",
-      { type: "button", className: "m3-list-item__action", "data-m3-ripple": "" },
-      [
-        M3X.el("span", { className: "m3-list-item__content" }, [
-          M3X.el("span", { className: "m3-list-item__headline" }, [snippet.name]),
-          M3X.el("span", { className: "m3-list-item__supporting" }, [snippet.cmd]),
-        ]),
-      ]
-    );
-    btn.addEventListener("click", () => {
-      const targetId = state.activePaneId ?? state.panes.keys().next().value;
-      if (targetId === undefined) return;
-      dispatchInput(targetId, `${snippet.cmd}\r`);
-      M3X.closeSheet("#snippets-sheet");
-      state.panes.get(targetId)?.adapter.focus();
-    });
-    list.appendChild(M3X.el("li", { className: "m3-list-item m3-list-item--two-line" }, [btn]));
+  function refreshNavBadges() {
+    setBadge("rail-badge-console", state.panes.size);
+    setBadge("mob-badge-console", state.panes.size);
+    setBadge("rail-badge-keys", state.keys.length);
+    setBadge("mob-badge-keys", state.keys.length);
+    const footTunnels = el("foot-tunnels");
+    if (footTunnels) footTunnels.textContent = String(tunnelMgr.activeCount());
   }
-  M3X.init(list);
-}
 
-function wireConnectForm(formId, endpointId, closeDialog) {
-  const form = el(formId);
-  const modeInput = form.querySelector('input[name="mode"]');
-  const modeGroup = form.querySelector("[data-mode-group]");
-
-  modeGroup.addEventListener("m3:change", (ev) => {
-    const mode = ev.detail?.value || ev.detail?.values?.[0] || "local";
-    modeInput.value = mode;
-    el(endpointId).value = mode === "local" ? DEFAULT_LOCAL_URL : DEFAULT_TUNNEL_URL;
-  });
-
-  form.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const data = new FormData(form);
-    const rawEndpoint = String(data.get("endpoint") || "");
-    const secret = String(data.get("secret") || "");
-    if (closeDialog) M3X.closeDialog("#connect-dialog", "connect");
-
-    const lanVm = modeInput.value === "local" ? parseLanEndpoint(rawEndpoint) : null;
-    if (lanVm) {
-      let existing = state.sessions.find((s) => s.protocol === "ssh" && s.host === lanVm.host);
-      if (!existing) {
-        existing = {
-          id: `s-${Date.now()}`,
-          protocol: "ssh",
-          folder: "Local VMs",
-          name: `VM ${lanVm.host}`,
-          host: lanVm.host,
-          port: lanVm.port,
-          user: lanVm.user,
-          jump: "",
-          alias: "",
-          keyName: "",
-        };
-        state.sessions.push(existing);
-        persistWorkspace(SESSIONS_KEY, state.sessions);
-        renderSessions();
-      }
-      M3X.toast({ message: `Routing ${lanVm.host} via local bridge (127.0.0.1:7681)` });
-      openHost(DEFAULT_LOCAL_URL, secret, existing);
-      return;
+  function refreshBridgeUI() {
+    const connected = isConnected();
+    const dot = el("hdr-connect-dot");
+    if (dot) {
+      dot.hidden = !connected;
+      dot.classList.toggle("is-connected", connected);
     }
-
-    openHost(rawEndpoint, secret);
-  });
-}
-
-wireConnectForm("launchpad-form", "lp-endpoint", false);
-wireConnectForm("connect-form", "dlg-endpoint", true);
-selectInitialOsTab();
-syncTestShellSelector(state.testShell);
-renderSessions();
-renderSnippets();
-renderMacros();
-renderTunnels();
-refreshVaultUI();
-
-function resetPemPicker(hint = "") {
-  state.pendingPem = null;
-  el("pem-file-input").value = "";
-  el("pem-dropzone").classList.remove("has-key");
-  el("pem-clear-btn").hidden = true;
-  el("pem-drop-label").textContent = hint
-    ? `Drop ${hint} here or click to pick (auto-locks permissions)`
-    : "Drop .pem key here or click to pick (auto-locks permissions)";
-}
-
-async function stagePemFile(file) {
-  if (!file) return;
-  if (file.size > 32 * 1024) {
-    M3X.toast({ message: "Key file is larger than 32 KB" });
-    return;
-  }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  state.pendingPem = { name: file.name, b64: btoa(bin) };
-  el("pem-dropzone").classList.add("has-key");
-  el("pem-drop-label").textContent = `Key ready: ${file.name} (locks on Save)`;
-  el("pem-clear-btn").hidden = false;
-}
-
-const defaultPorts = { ssh: "22", rdp: "3389", vnc: "6080", serial: "115200" };
-el("session-proto-group").addEventListener("m3:change", (ev) => {
-  const proto = ev.detail?.value || ev.detail?.values?.[0] || "ssh";
-  el("session-form").querySelector('input[name="protocol"]').value = proto;
-  el("sess-ssh-fields").hidden = proto === "local" || proto === "wsl";
-  el("sess-cloud-only").hidden = proto !== "ssh";
-  el("sess-host-label").textContent = proto === "ssh"
-    ? 'Paste AWS "ssh -i ..." or Host / IP'
-    : "Host / IP (or COM3)";
-  el("sess-port").value = defaultPorts[proto] || "22";
-  if (proto === "rdp" || proto === "vnc" || proto === "serial") {
-    el("sess-advanced").open = true;
-  }
-});
-
-el("sess-host").addEventListener("input", () => {
-  const proto = el("session-form").querySelector('input[name="protocol"]').value;
-  if (proto !== "ssh") return;
-  const parsed = parseSshCommand(el("sess-host").value);
-  if (!parsed) return;
-  el("sess-host").value = parsed.host;
-  if (parsed.user) el("sess-user").value = parsed.user;
-  if (parsed.port) el("sess-port").value = String(parsed.port);
-  if (parsed.jump) el("sess-jump").value = parsed.jump;
-  if (!el("sess-name").value.trim()) el("sess-name").value = parsed.host.split(".")[0];
-  if (parsed.keyHint && !state.pendingPem) resetPemPicker(parsed.keyHint);
-  M3X.toast({ message: `Extracted ${parsed.user ? `${parsed.user}@` : ""}${parsed.host}` });
-});
-
-el("lp-endpoint").addEventListener("input", () => {
-  const hint = el("lp-lan-hint");
-  const lan = parseLanEndpoint(el("lp-endpoint").value);
-  if (lan) {
-    hint.textContent = `LAN VM detected (${lan.host}) — Connect will route through your local 127.0.0.1:7681 bridge via SSH.`;
-    hint.hidden = false;
-  } else {
-    hint.hidden = true;
-  }
-});
-
-el("find-vms-btn").addEventListener("click", discoverAndRenderVms);
-
-for (const chip of el("aws-os-chips").querySelectorAll("[data-os-user]")) {
-  chip.addEventListener("click", () => {
-    el("sess-user").value = chip.dataset.osUser;
-    if (chip.dataset.vmPreset) {
-      el("sess-folder").value = "Local VMs";
-      el("sess-advanced").open = true;
+    const hdrBtn = el("hdr-connect-btn");
+    if (hdrBtn) {
+      const text = connected ? `Connected to ${state.hostLabel}` : "Bridge offline";
+      hdrBtn.setAttribute("aria-label", text);
+      hdrBtn.title = text;
     }
-    M3X.toast({ message: `Username set to ${chip.dataset.osUser}` });
-  });
-}
-
-const pemDrop = el("pem-dropzone");
-pemDrop.addEventListener("click", (ev) => {
-  if (ev.target.closest("#pem-clear-btn")) return;
-  el("pem-file-input").click();
-});
-pemDrop.addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter" || ev.key === " ") {
-    ev.preventDefault();
-    el("pem-file-input").click();
-  }
-});
-pemDrop.addEventListener("dragover", (ev) => {
-  ev.preventDefault();
-  pemDrop.classList.add("term-drop-active");
-});
-pemDrop.addEventListener("dragleave", () => pemDrop.classList.remove("term-drop-active"));
-pemDrop.addEventListener("drop", (ev) => {
-  ev.preventDefault();
-  pemDrop.classList.remove("term-drop-active");
-  stagePemFile(ev.dataTransfer?.files?.[0]);
-});
-el("pem-file-input").addEventListener("change", (ev) => stagePemFile(ev.target.files?.[0]));
-el("pem-clear-btn").addEventListener("click", () => resetPemPicker());
-el("doctor-close-btn").addEventListener("click", () => {
-  el("doctor-banner").hidden = true;
-});
-
-el("hostkey-trust-btn").addEventListener("click", async () => {
-  const pending = state.pendingHostKey;
-  if (!pending) return;
-  state.pendingHostKey = null;
-  M3X.closeDialog("#hostkey-dialog", "trust");
-  try {
-    await shadow.trustHostKey(pending.keyLine);
-    M3X.toast({ message: "Server fingerprint trusted in known_hosts" });
-    runAwsDoctor(pending.sess);
-  } catch (err) {
-    showDoctor("fail", err.message);
-  }
-});
-
-el("session-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const form = ev.currentTarget;
-  const data = new FormData(form);
-  const protocol = String(data.get("protocol") || "ssh");
-  const rawHost = String(data.get("host") || "").trim();
-  const parsed = protocol === "ssh" ? parseSshCommand(rawHost) : null;
-
-  const sess = {
-    id: `s-${Date.now()}`,
-    protocol,
-    folder: String(data.get("folder") || "Cloud & Servers").trim(),
-    name: String(data.get("name") || "").trim(),
-    host: parsed ? parsed.host : rawHost,
-    port: parsed?.port || Number(data.get("port") || 22),
-    user: String(data.get("user") || parsed?.user || "").trim(),
-    jump: String(data.get("jump") || parsed?.jump || "").trim(),
-    alias: "",
-    keyName: "",
-  };
-  if (!sess.name) return;
-
-  if (protocol === "ssh" && state.pendingPem) {
-    if (!shadow.isConnected()) {
-      M3X.toast({ message: "Connect to your local terminal bridge first so WebTerm can lock your .pem key on disk" });
-      return;
+    const badge = el("dash-status-badge");
+    if (badge) {
+      badge.textContent = connected ? `Connected · ${state.hostLabel}` : "Offline";
+      badge.classList.toggle("m3-badge--tonal", !connected);
+      badge.classList.toggle("m3-badge--primary", connected);
     }
-    const saveBtn = el("sess-save-btn");
-    saveBtn.disabled = true;
+    for (const id of ["banner-offline", "files-offline-banner", "network-offline-banner", "keys-offline-banner"]) {
+      const node = el(id);
+      if (node) node.hidden = connected;
+    }
+    const discBtn = el("qc-disconnect-btn");
+    if (discBtn) discBtn.hidden = !connected;
+    setBtnLabel(el("qc-submit-btn"), connected ? "Reconnect" : "Connect");
+    const findBtn = el("find-vms-btn");
+    if (findBtn) findBtn.disabled = !connected;
+    const monBtn = el("mon-toggle-btn");
+    if (monBtn) monBtn.disabled = !connected;
+    const offlineNote = el("sess-key-offline-note");
+    if (offlineNote) offlineNote.hidden = connected;
+  }
+
+  function refreshVaultState() {
+    const banner = el("banner-vault-locked");
+    if (banner) banner.hidden = !isVaultLocked();
+    ctx.settingsApi?.refreshVaultUI();
+  }
+
+  function refreshAll() {
+    refreshBridgeUI();
+    refreshNavBadges();
+    refreshVaultState();
+    ctx.dashboardApi?.render();
+    ctx.consoleApi?.renderMacros();
+    ctx.consoleApi?.renderSnippets();
+    ctx.workspaceApi?.renderTunnels();
+    ctx.keysApi?.render();
+  }
+
+  function getVaultPayload() {
+    return {
+      sessions: state.sessions,
+      snippets: state.snippets,
+      macros: state.macros,
+      tunnels: state.tunnels,
+      keys: state.keys,
+    };
+  }
+
+  function persistWorkspace(key, value) {
+    if (!hasVault()) {
+      writeStore(key, value);
+      return Promise.resolve();
+    }
+    if (!state.vaultKey) return Promise.resolve();
+    const { vaultKey, vaultSaltB64, vaultIter } = state;
+    const payload = getVaultPayload();
+    vaultSaveChain = vaultSaveChain
+      .catch(() => {})
+      .then(() => saveVault(vaultKey, vaultSaltB64, payload, vaultIter))
+      .catch((err) => toast(`Vault save failed: ${err.message}`));
+    return vaultSaveChain;
+  }
+
+  function persistSettings() {
+    writeStore(SETTINGS_KEY, state.settings);
+  }
+
+  function resetVaultIdleTimer() {
+    if (state.idleTimer) {
+      clearTimeout(state.idleTimer);
+      state.idleTimer = null;
+    }
+    if (!state.vaultKey) return;
+    const mins = Number(state.settings.idleLockMin);
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    state.idleTimer = setTimeout(() => lockVault(true), Math.max(MIN_IDLE_MIN, mins) * MS_PER_MIN);
+  }
+
+  function lockVault(notify = true) {
+    if (!hasVault() || !state.vaultKey) return;
+    if (state.idleTimer) {
+      clearTimeout(state.idleTimer);
+      state.idleTimer = null;
+    }
+    state.vaultKey = null;
+    state.vaultSaltB64 = "";
+    state.vaultIter = 0;
+    state.pendingImportVault = "";
+    state.sessions = [];
+    state.snippets = [];
+    state.macros = [];
+    state.tunnels = [];
+    state.keys = [];
+    refreshAll();
+    if (notify) toast("Vault locked.");
+  }
+
+  function disconnectAll(notify = true) {
+    const wasConnected = Boolean(state.wsUrl);
+    connectSeq += 1;
+    ctx.consoleApi?.stopRecordingIfActive?.();
+    for (const id of Array.from(state.panes.keys())) ctx.consoleApi?.removePane(id);
+    state.panes.clear();
+    state.testAbort?.abort();
+    state.testAbort = null;
+    stopMonitorLoop();
+    tunnelMgr.stopAll();
+    shadow.disconnect();
+    state.wsUrl = "";
+    state.authToken = "";
+    state.hostLabel = "";
+    state.activePaneId = "";
+    state.shellKind = "auto";
+    state.cwd = "";
+    state.agentFingerprints.clear();
+    state.agentStatus = "Agent: Offline";
+    ctx.dashboardApi?.updateTelemetry(null);
+    refreshAll();
+    if (notify && wasConnected) toast("Disconnected from bridge.");
+  }
+
+  async function openHost(rawEndpoint, credential, initialSession = null) {
+    let wsUrl;
     try {
-      const alias = makeSshAlias(sess.name, sess.host);
-      await shadow.installSshKeyAndConfig({
-        alias,
-        host: sess.host,
-        user: sess.user,
-        port: sess.port,
-        jump: sess.jump,
-        keyName: state.pendingPem.name,
-        keyBase64: state.pendingPem.b64,
-      });
-      sess.alias = alias;
-      sess.keyName = state.pendingPem.name;
-      resetPemPicker();
-      M3X.toast({ message: `Key locked & saved as SSH alias "${alias}"` });
+      wsUrl = normalizeTtydUrl(rawEndpoint);
     } catch (err) {
-      M3X.toast({ message: err.message });
-      saveBtn.disabled = false;
+      toast(err?.message || "Invalid bridge URL.");
+      return false;
+    }
+    disconnectAll(false);
+    const seq = connectSeq;
+    const authToken = encodeAuthToken(credential || "");
+    let hostLabel = wsUrl;
+    try {
+      hostLabel = new URL(wsUrl).host || wsUrl;
+    } catch {
+      hostLabel = wsUrl;
+    }
+    state.wsUrl = wsUrl;
+    state.authToken = authToken;
+    state.hostLabel = hostLabel;
+    const initialKind = state.settings.defaultShell === "auto" ? "" : state.settings.defaultShell;
+    try {
+      await shadow.connect(wsUrl, authToken, initialKind || undefined);
+    } catch (err) {
+      if (seq !== connectSeq) return false;
+      state.wsUrl = "";
+      state.authToken = "";
+      state.hostLabel = "";
+      refreshBridgeUI();
+      ctx.dashboardApi?.render();
+      toast(`Connection failed: ${err?.message || "bridge unreachable"}`);
+      return false;
+    }
+    if (seq !== connectSeq) return false;
+    state.shellKind = shadow.getShellKind() || initialKind || "auto";
+    ctx.workspaceApi?.syncShellSelector(state.shellKind);
+    restartMonitorLoop();
+    Promise.resolve(ctx.keysApi?.refreshAgent()).catch(() => {});
+    refreshBridgeUI();
+    ctx.dashboardApi?.render();
+    if (!(credential || "").trim()) {
+      toast("Connected without a bridge credential — generate a token in Setup for safety.");
+    }
+    if (initialSession) {
+      ctx.consoleApi?.spawnPane(initialSession);
+      navigate("console");
+    }
+    return true;
+  }
+
+  function applySettingsToDom() {
+    const uiDensity = state.settings.uiDensity || DEFAULT_SETTINGS.uiDensity;
+    const tableDensity = state.settings.tableDensity || DEFAULT_SETTINGS.tableDensity;
+    document.documentElement.dataset.m3Density = uiDensity;
+    const table = el("sessions-table");
+    if (table) {
+      table.classList.toggle("m3-table--compact", tableDensity === "compact");
+      table.classList.toggle("m3-table--comfortable", tableDensity !== "compact");
+      table.dataset.density = tableDensity;
+    }
+    syncButtonGroup("sessions-density-group", tableDensity);
+    ctx.consoleApi?.applySettings();
+  }
+
+  const tunnelMgr = createTunnelManager(() => {
+    ctx.workspaceApi?.renderTunnels();
+    refreshNavBadges();
+    ctx.dashboardApi?.render();
+  });
+
+  const ctx = {
+    M3X,
+    state,
+    shadow,
+    tunnelMgr,
+    SESSIONS_KEY,
+    SNIPPETS_KEY,
+    MACROS_KEY,
+    TUNNELS_KEY,
+    KEYS_KEY,
+    SETTINGS_KEY,
+    PLAINTEXT_KEYS,
+    el,
+    qs,
+    qsa,
+    iconSvg,
+    toast,
+    makeId,
+    copyText,
+    setFieldValue,
+    setFieldLabel,
+    setFieldError,
+    syncButtonGroup,
+    syncSelect,
+    getSelectValue,
+    setChipSelected,
+    setBtnLabel,
+    iconBtn,
+    readGroupValue,
+    selectTab,
+    setSwitchChecked,
+    openDialog,
+    closeDialog: (sel, val) => M3X.closeDialog(sel, val),
+    openSheet,
+    closeSheet: (sel) => M3X.closeSheet(sel),
+    closeAllOverlays,
+    openSetupDialog,
+    confirmAction,
+    showHostKeyDialog,
+    showDoctorBanner,
+    navigate,
+    openHost,
+    disconnectAll,
+    isConnected,
+    persistWorkspace,
+    persistSettings,
+    getVaultPayload,
+    lockVault,
+    resetVaultIdleTimer,
+    isVaultLocked,
+    applySettingsToDom,
+    restartMonitorLoop,
+    toggleMonitorPaused,
+    refreshBridgeUI,
+    refreshNavBadges,
+    refreshVaultState,
+    refreshAll,
+    consoleApi: null,
+    workspaceApi: null,
+    keysApi: null,
+    dashboardApi: null,
+    settingsApi: null,
+    commitInlineKeyForSession: (sess, keyChoice) => ctx.keysApi.commitInlineKeyForSession(sess, keyChoice),
+  };
+
+  ctx.consoleApi = initConsole(ctx);
+  ctx.workspaceApi = initWorkspace(ctx);
+  ctx.keysApi = initKeys(ctx);
+  ctx.dashboardApi = initDashboard(ctx);
+  ctx.settingsApi = initSettings(ctx);
+
+  el("nav-rail")?.addEventListener("m3:navigation-rail-change", (ev) => {
+    const { item, value } = ev.detail || {};
+    if (item?.dataset?.overlayTrigger === "true") {
+      syncNavControl("nav-rail", "navigation-rail", state.route);
+      if (item.id === "rail-settings-btn") ctx.settingsApi.openTab(0);
+      else if (item.id === "rail-setup-btn") openSetupDialog();
       return;
     }
-    saveBtn.disabled = false;
-  }
+    if (value) navigate(value);
+  });
 
-  state.sessions.push(sess);
-  persistWorkspace(SESSIONS_KEY, state.sessions);
-  renderSessions();
-  form.reset();
-  el("sess-folder").value = "Cloud & Servers";
-  el("sess-port").value = "22";
-  if (protocol === "ssh" && shadow.isConnected() && sess.host) {
-    runAwsDoctor(sess);
-  } else {
-    M3X.toast({ message: `Saved session "${sess.name}"` });
-  }
-});
+  el("mobile-nav")?.addEventListener("m3:navigation-bar-change", (ev) => {
+    if (ev.detail?.value) navigate(ev.detail.value);
+  });
 
-el("tunnel-type-group").addEventListener("m3:change", (ev) => {
-  const type = ev.detail?.value || ev.detail?.values?.[0] || "L";
-  el("tunnel-form").querySelector('input[name="type"]').value = type;
-});
+  el("hdr-settings-btn")?.addEventListener("click", () => ctx.settingsApi.openTab(0));
+  el("rail-new-session-btn")?.addEventListener("click", () => ctx.dashboardApi.openSessionDialog());
+  el("hdr-vault-btn")?.addEventListener("click", () => ctx.settingsApi.openTab(VAULT_TAB_INDEX));
+  el("hdr-connect-btn")?.addEventListener("click", () => {
+    navigate("dashboard");
+    el("qc-endpoint")?.focus();
+  });
+  el("doctor-dismiss-btn")?.addEventListener("click", () => showDoctorBanner("", ""));
 
-el("tunnel-form").addEventListener("submit", (ev) => {
-  ev.preventDefault();
-  const data = new FormData(ev.currentTarget);
-  const tun = {
-    id: `t-${Date.now()}`,
-    type: String(data.get("type") || "L"),
-    name: String(data.get("name") || "").trim(),
-    sshHost: String(data.get("sshHost") || "").trim(),
-    sshUser: String(data.get("sshUser") || "").trim(),
-    localPort: Number(data.get("localPort") || 0),
-    remoteHost: String(data.get("remoteHost") || "127.0.0.1").trim(),
-    remotePort: Number(data.get("remotePort") || 0),
-  };
-  if (!tun.name || !tun.sshHost) return;
-  state.tunnels.push(tun);
-  persistWorkspace(TUNNELS_KEY, state.tunnels);
-  renderTunnels();
-  ev.currentTarget.reset();
-  M3X.toast({ message: `Added tunnel "${tun.name}"` });
-});
+  el("setup-gen-token-btn")?.addEventListener("click", () => {
+    state.setupToken = randomToken(TOKEN_BYTES);
+    const display = el("setup-token-display");
+    if (display) display.textContent = `wt:${state.setupToken}`;
+    const applyBtn = el("setup-apply-token-btn");
+    if (applyBtn) applyBtn.disabled = false;
+    renderSetupCommands();
+  });
 
-el("files-mode-group").addEventListener("m3:change", (ev) => {
-  const mode = ev.detail?.value || ev.detail?.values?.[0] || "local";
-  state.fileMode = mode;
-  el("sftp-target-box").hidden = mode !== "sftp";
-  if (mode === "sftp" && !el("sftp-target").value.trim()) {
-    const sshSess = state.sessions.find((s) => s.protocol === "ssh" && s.host);
-    if (sshSess) {
-      el("sftp-target").value = sshSess.user ? `${sshSess.user}@${sshSess.host}` : sshSess.host;
-      el("sftp-port").value = String(sshSess.port || 22);
-    }
-    el("cwd-input").value = "~";
-  }
-});
+  el("setup-apply-token-btn")?.addEventListener("click", () => {
+    if (!state.setupToken) return;
+    setFieldValue("qc-secret", `wt:${state.setupToken}`);
+    el("qc-secret")?.dispatchEvent(new Event("input"));
+    toast("Token applied to Quick Connect (memory only).");
+  });
 
-el("files-sheet").addEventListener("m3x:sheet-open", () => {
-  if (state.fileMode === "local" || el("sftp-target").value.trim()) {
-    refreshFileList(el("cwd-input").value || state.cwd);
-  }
-});
-el("refresh-fs-btn").addEventListener("click", () => refreshFileList(el("cwd-input").value));
-el("save-file-btn").addEventListener("click", async () => {
-  if (!state.activeFile) return;
-  try {
-    if (state.fileMode === "sftp") {
-      await shadow.writeRemoteFileText(el("sftp-target").value, Number(el("sftp-port").value) || 22, state.activeFile, el("editor-area").value);
-    } else {
-      await shadow.writeFileText(state.activeFile, el("editor-area").value);
-    }
-    M3X.toast({ message: `Saved ${state.activeFile.split(/[\\/]/).pop()}` });
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  }
-});
+  el("setup-dialog")?.addEventListener("m3x:dialog-open", () => {
+    requestAnimationFrame(() => M3X.getInstance(el("setup-tabs"), "tabs")?.updateIndicator());
+  });
 
-const dropzone = el("files-dropzone");
-dropzone.addEventListener("dragover", (ev) => {
-  ev.preventDefault();
-  dropzone.classList.add("term-drop-active");
-});
-dropzone.addEventListener("dragleave", () => dropzone.classList.remove("term-drop-active"));
-dropzone.addEventListener("drop", async (ev) => {
-  ev.preventDefault();
-  dropzone.classList.remove("term-drop-active");
-  const file = ev.dataTransfer?.files?.[0];
-  if (!file || !state.cwd) return;
-  const sep = state.cwd.includes("\\") ? "\\" : "/";
-  const dest = `${state.cwd.replace(/[\\/]+$/, "")}${sep}${file.name}`;
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    if (state.fileMode === "sftp") {
-      await shadow.writeRemoteFileBase64(el("sftp-target").value, Number(el("sftp-port").value) || 22, dest, btoa(bin));
-    } else {
-      await shadow.writeFileBase64(dest, btoa(bin));
-    }
-    M3X.toast({ message: `Uploaded ${file.name}` });
-    refreshFileList(state.cwd);
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  }
-});
-
-el("selftest-shell-group").addEventListener("m3:change", (ev) => {
-  const kind = ev.detail?.value || ev.detail?.values?.[0];
-  if (kind) syncTestShellSelector(kind);
-});
-el("selftest-sheet").addEventListener("m3x:sheet-open", () => {
-  const pane = state.panes.get(state.activePaneId);
-  if (pane && !state.testAbort) syncTestShellSelector(pane.shellKind);
-});
-
-el("run-selftest-btn").addEventListener("click", startSelfTest);
-el("new-pane-btn").addEventListener("click", () => spawnPane());
-el("rail-new-pane-btn").addEventListener("click", () => spawnPane());
-el("disconnect-btn").addEventListener("click", () => disconnectAll(true));
-el("record-macro-btn").addEventListener("click", toggleMacroRecording);
-
-el("syntax-btn").addEventListener("m3-chip:change", (ev) => {
-  state.syntaxEnabled = Boolean(ev.detail.selected);
-  M3X.toast({ message: state.syntaxEnabled ? "Syntax highlighting on" : "Syntax highlighting off" });
-});
-
-el("broadcast-btn").addEventListener("m3-chip:change", (ev) => {
-  state.broadcast = Boolean(ev.detail.selected);
-  for (const pane of state.panes.values()) {
-    pane.multiWrap.hidden = !state.broadcast;
-  }
-  M3X.toast({ message: state.broadcast ? "MultiExec enabled — toggle Sync per pane" : "MultiExec disabled" });
-});
-
-el("mon-toggle-btn").addEventListener("click", () => {
-  state.monitorPaused = !state.monitorPaused;
-  el("mon-toggle-label").textContent = state.monitorPaused ? "Resume" : "Pause";
-});
-
-el("snippet-form").addEventListener("submit", (ev) => {
-  ev.preventDefault();
-  const data = new FormData(ev.currentTarget);
-  const name = String(data.get("name") || "").trim();
-  const cmd = String(data.get("cmd") || "").trim();
-  if (!name || !cmd) return;
-  state.snippets.unshift({ name, cmd });
-  persistWorkspace(SNIPPETS_KEY, state.snippets);
-  renderSnippets();
-  ev.currentTarget.reset();
-  M3X.toast({ message: `Saved "${name}"` });
-});
-
-el("preview-dialog").addEventListener("m3x:dialog-open", populatePreviewVmSelect);
-el("preview-dialog").addEventListener("m3x:dialog-close", () => tunnelMgr.stop(PREVIEW_TUNNEL_ID));
-
-el("preview-forward-btn").addEventListener("click", () => {
-  const sess = state.sessions.find((s) => s.id === el("preview-vm-select").value);
-  const port = Number(el("preview-vm-port").value);
-  if (!sess) {
-    M3X.toast({ message: "Add a VM or SSH session first" });
-    return;
-  }
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    M3X.toast({ message: "Enter a valid port (1–65535)" });
-    return;
-  }
-  try {
-    tunnelMgr.start(
-      {
-        id: PREVIEW_TUNNEL_ID,
-        type: "L",
-        sshHost: sess.alias || sess.host,
-        sshUser: sess.alias ? "" : (sess.user || ""),
-        sshPort: sess.port || 22,
-        localPort: port,
-        remoteHost: "127.0.0.1",
-        remotePort: port,
-      },
-      state.wsUrl,
-      state.authToken
-    );
-    const localUrl = `http://127.0.0.1:${port}/`;
-    el("preview-url").value = localUrl;
-    M3X.toast({ message: `Forwarding ${sess.name}:${port} → ${localUrl}` });
-    setTimeout(() => {
-      el("preview-frame").src = localUrl;
-    }, PREVIEW_BOOT_DELAY_MS);
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  }
-});
-
-el("preview-go-btn").addEventListener("click", () => {
-  const raw = el("preview-url").value.trim();
-  if (raw) el("preview-frame").src = raw;
-});
-el("preview-tab-btn").addEventListener("click", () => {
-  const raw = el("preview-url").value.trim();
-  if (raw) window.open(raw, "_blank", "noopener,noreferrer");
-});
-
-for (const btn of document.querySelectorAll("[data-copy-target]")) {
-  btn.addEventListener("click", async () => {
-    const target = document.querySelector(btn.dataset.copyTarget);
-    if (!target) return;
+  el("hostkey-trust-btn")?.addEventListener("click", async () => {
+    if (!pendingHostKey) return;
+    const { sess, keyLine, changed, onTrusted } = pendingHostKey;
+    const btn = el("hostkey-trust-btn");
+    btn.disabled = true;
     try {
-      await navigator.clipboard.writeText(target.textContent);
-      M3X.toast({ message: "Command copied" });
-    } catch {
-      M3X.toast({ message: "Copy blocked by browser" });
+      await shadow.trustHostKey(keyLine, changed ? sess.host : null, Number(sess.port) || DEFAULT_SSH_PORT);
+      pendingHostKey = null;
+      M3X.closeDialog("#hostkey-dialog", "trusted");
+      await onTrusted?.();
+    } catch (err) {
+      toast(`Failed to trust host key: ${err?.message || "unknown error"}`);
+    } finally {
+      btn.disabled = false;
     }
   });
-}
 
-el("nettool-group").addEventListener("m3:change", (ev) => {
-  const tool = ev.detail?.value || ev.detail?.values?.[0] || "ping";
-  el("nettool-form").querySelector('input[name="tool"]').value = tool;
-  el("nettool-host-row").hidden = tool === "listen";
-  el("nettool-port-wrap").hidden = tool !== "port";
-});
+  el("hostkey-dialog")?.addEventListener("m3x:dialog-close", () => {
+    pendingHostKey = null;
+  });
 
-el("nettool-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const data = new FormData(ev.currentTarget);
-  const btn = el("run-nettool-btn");
-  btn.disabled = true;
-  el("nettool-output").textContent = "Running...";
-  try {
-    el("nettool-output").textContent = await shadow.runNetTool(
-      String(data.get("tool") || "ping"),
-      String(data.get("host") || ""),
-      Number(data.get("port") || 443)
-    );
-  } catch (err) {
-    el("nettool-output").textContent = `Error: ${err.message}`;
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-el("vault-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const pw = el("vault-password").value;
-  try {
-    if (!hasVault() || state.vaultKey) {
-      const { key, saltB64 } = await createVault(pw, currentVaultPayload());
-      state.vaultKey = key;
-      state.vaultSalt = saltB64;
-      wipePlaintextKeys(PLAINTEXT_KEYS);
-      M3X.toast({ message: "Vault encrypted with AES-256-GCM" });
-    } else {
-      const { key, saltB64, data } = await unlockVault(pw);
-      state.vaultKey = key;
-      state.vaultSalt = saltB64;
-      state.sessions = data.sessions || [];
-      state.snippets = data.snippets || [];
-      state.macros = data.macros || [];
-      state.tunnels = data.tunnels || [];
-      renderSessions();
-      renderSnippets();
-      renderMacros();
-      renderTunnels();
-      M3X.toast({ message: "Vault unlocked" });
+  document.addEventListener("click", (ev) => {
+    const setupTrigger = ev.target.closest?.("[data-open-setup]");
+    if (setupTrigger) {
+      openSetupDialog();
+      return;
     }
-    el("vault-password").value = "";
-    refreshVaultUI();
-    resetVaultIdleTimer();
-    M3X.closeDialog("#vault-dialog", "ok");
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  }
-});
+    const copyBtn = ev.target.closest?.("[data-copy-target], [data-copy-cmd]");
+    if (!copyBtn) return;
+    const targetId = copyBtn.dataset.copyTarget?.replace(/^#/, "");
+    const text = targetId
+      ? el(targetId)?.textContent?.trim() || ""
+      : copyBtn.dataset.copyCmd || "";
+    copyText(text, "Command");
+  });
 
-el("vault-lock-btn").addEventListener("click", () => {
-  lockVaultSession(false);
-  M3X.closeDialog("#vault-dialog", "locked");
-});
-
-el("vault-export-btn").addEventListener("click", () => {
-  try {
-    downloadTextFile("webterm-backup.vault.json", exportVaultJson());
-    M3X.toast({ message: "Encrypted vault backup downloaded" });
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  }
-});
-
-el("vault-import-btn").addEventListener("click", () => el("vault-import-input").click());
-el("vault-import-input").addEventListener("change", async (ev) => {
-  const file = ev.target.files?.[0];
-  if (!file) return;
-  try {
-    importVaultJson(await file.text());
-    lockVaultSession(false);
-    M3X.toast({ message: "Backup imported — enter master password to unlock" });
-  } catch (err) {
-    M3X.toast({ message: err.message });
-  } finally {
-    ev.target.value = "";
-  }
-});
-
-el("vnc-connect-btn").addEventListener("click", () => {
-  connectVnc(el("vnc-url").value.trim(), el("vnc-pass").value);
-});
-el("vnc-cad-btn").addEventListener("click", () => state.vncRfb?.sendCtrlAltDel());
-el("vnc-dialog").addEventListener("m3x:dialog-close", disconnectVnc);
-
-for (const evt of ["pointerdown", "keydown"]) {
-  document.addEventListener(evt, resetVaultIdleTimer, { passive: true });
-}
-
-document.addEventListener("m3-theme-controller:change", () => {
-  requestAnimationFrame(() => {
-    for (const pane of state.panes.values()) {
-      pane.adapter.applyTheme();
+  window.addEventListener("keydown", (ev) => {
+    const ctrlShift = ev.ctrlKey && ev.shiftKey && !ev.altKey;
+    const altShift = ev.altKey && ev.shiftKey && !ev.ctrlKey;
+    if (!ctrlShift && !altShift) return;
+    if (ctrlShift) {
+      const upper = ev.key.toUpperCase();
+      if (upper === "K") {
+        ev.preventDefault();
+        navigate("dashboard");
+        ctx.dashboardApi.focusSearch();
+      } else if (upper === "E" && state.route === "console" && isConnected()) {
+        ev.preventDefault();
+        const active = state.panes.get(state.activePaneId);
+        ctx.consoleApi.spawnPane(active?.session ?? null);
+      } else if (ev.code === "Comma" || ev.key === "," || ev.key === "<") {
+        ev.preventDefault();
+        ctx.settingsApi.openTab(0);
+      }
+      return;
+    }
+    const digit = /^Digit([1-5])$/.exec(ev.code)?.[1] ?? (/^[1-5]$/.test(ev.key) ? ev.key : "");
+    if (digit) {
+      ev.preventDefault();
+      navigate(ROUTES[Number(digit) - 1]);
     }
   });
-});
+
+  new MutationObserver(() => {
+    if (themeRaf) return;
+    themeRaf = requestAnimationFrame(() => {
+      themeRaf = 0;
+      ctx.consoleApi.applySettings();
+    });
+  }).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-m3-theme", "data-m3-scheme", "data-m3-seed-color"],
+  });
+
+  window.addEventListener("pointerdown", resetVaultIdleTimer, { passive: true });
+  window.addEventListener("keydown", resetVaultIdleTimer, { passive: true });
+  window.addEventListener("beforeunload", () => tunnelMgr.stopAll());
+  window.addEventListener("hashchange", () => {
+    const raw = location.hash.replace(/^#\/?/, "") || "dashboard";
+    const next = ROUTES.includes(raw) ? raw : "dashboard";
+    if (next !== state.route) navigate(next, { updateHash: false });
+  });
+
+  renderSetupCommands();
+  applySettingsToDom();
+  const initialHash = location.hash.replace(/^#\/?/, "");
+  navigate(ROUTES.includes(initialHash) ? initialHash : "dashboard", { updateHash: false });
+  refreshAll();
+  if (state.settings.autoConnect && state.settings.endpoint) {
+    openHost(state.settings.endpoint, "");
+  }
+}
+
+const M3X = window.M3X;
+if (!M3X) {
+  const banner = document.getElementById("cdn-error-banner");
+  if (banner) banner.hidden = false;
+} else {
+  boot(M3X);
+}

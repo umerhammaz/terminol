@@ -1,948 +1,1043 @@
 <!doctype html>
-<html lang="en" data-m3-theme="dark" data-m3-scheme="monochrome" data-m3-motion="expressive" data-m3-material="solid">
+<html lang="en" data-m3-theme="dark" data-m3-scheme="monochrome" data-m3-motion="expressive" data-m3-material="solid" data-m3-density="comfortable">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WebTerm Cockpit</title>
+  <meta name="color-scheme" content="dark light" />
+  <title>WebTerm Studio</title>
   <link rel="stylesheet" href="https://m3x.umer.ai/cdn/v1/m3x.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="m3-shell term-shell">
-    <aside class="m3-shell__nav term-rail-wrap">
-      <nav class="m3-navigation-rail" aria-label="Workspace navigation" data-expanded="false">
+  <a id="skip-link" class="term-skip-link" href="#main-content">Skip to main content</a>
+  <svg hidden aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5l6 6h-4v8h-4v-8H6l6-6z"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></symbol>
+    <symbol id="i-net" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1a2 2 0 0 0 2 2v1.93zm6.9-2.54A2 2 0 0 0 16 16h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.41a7.98 7.98 0 0 1 2.9 12.8z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M12.65 10A6 6 0 1 0 7 18a6 6 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
+    <symbol id="i-setup" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58-1.92-3.32-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54h-3.84l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96L2.71 8.84l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58 1.92 3.32 2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54h3.84l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96 1.92-3.32-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 0-10z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 1 1 6 0v2H9V6zm9 14H6V10h12v10zm-6-3a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path d="M3 5v14a2 2 0 0 0 2 2h6V3H5a2 2 0 0 0-2 2zm16-2h-6v18h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></symbol>
+    <symbol id="i-rec" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></symbol>
+  </svg>
+  <div id="cdn-error-banner" class="term-cdn-fallback" role="alert" hidden>M3X UI failed to load from CDN. Check your connection and reload.</div>
+
+  <div id="app-shell" class="m3-shell">
+    <aside class="m3-shell__nav">
+      <nav id="nav-rail" class="m3-navigation-rail" aria-label="Workspace navigation" data-expanded="false">
         <div class="m3-navigation-rail__header">
-          <button type="button" class="m3-navigation-rail__toggle m3-state-layer" data-m3-rail-toggle aria-expanded="false" aria-label="Toggle navigation rail">
-            <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
-          </button>
+          <button type="button" class="m3-navigation-rail__toggle m3-state-layer" data-m3-rail-toggle aria-expanded="false" aria-label="Toggle navigation rail"><svg class="m3-icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
         </div>
-
         <div class="m3-navigation-rail__fab-wrap">
-          <button type="button" id="rail-new-pane-btn" class="m3-navigation-rail__fab m3-state-layer" aria-label="New terminal pane" disabled>
-            <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-            <span class="m3-navigation-rail__fab-label">New Pane</span>
-          </button>
+          <button type="button" id="rail-new-session-btn" class="m3-navigation-rail__fab m3-state-layer" aria-label="New Session"><svg class="m3-icon" aria-hidden="true"><use href="#i-plus"/></svg><span class="m3-navigation-rail__fab-label">New Session</span></button>
         </div>
-
         <ul class="m3-navigation-rail__list">
-          <li>
-            <button type="button" class="m3-navigation-rail__item is-active" aria-current="page" data-value="console">
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Zm-10-1h8v-2h-8v2Zm-4-1.5 1.4 1.4 3.5-3.5-3.5-3.5L6 11.3l2.1 2.1L6 15.5Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Console</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-sessions-btn" class="m3-navigation-rail__item" data-value="sessions" data-m3-sheet-open="#sessions-sheet">
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v4H4V6Zm0 8h16v4H4v-4Zm2-6v0h2v0H6Zm0 8v0h2v0H6Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Sessions</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-files-btn" class="m3-navigation-rail__item" data-value="files" data-m3-sheet-open="#files-sheet" disabled>
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Files</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-tunnels-btn" class="m3-navigation-rail__item" data-value="tunnels" data-m3-sheet-open="#tunnels-sheet" disabled>
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10Zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4Zm-3-4h8v2H8Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Tunnels</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-snippets-btn" class="m3-navigation-rail__item" data-value="snippets" data-m3-sheet-open="#snippets-sheet" disabled>
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4Zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Macros</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-selftest-btn" class="m3-navigation-rail__item" data-value="selftest" data-m3-sheet-open="#selftest-sheet" disabled>
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Tools</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" id="rail-preview-btn" class="m3-navigation-rail__item" data-value="preview" data-m3-dialog-open="#preview-dialog">
-              <span class="m3-navigation-rail__pill">
-                <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8ZM12 4.1a14 14 0 0 1 1.9 3.9h-3.8A14 14 0 0 1 12 4.1ZM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4Zm.8 2h3a15.7 15.7 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16Zm3-8h-3a8 8 0 0 1 4.4-3.6A15.7 15.7 0 0 0 8.1 8ZM12 19.9a14 14 0 0 1-1.9-3.9h3.8A14 14 0 0 1 12 19.9Zm2.3-5.9H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4Zm.2 5.6A15.7 15.7 0 0 0 15.9 16h3a8 8 0 0 1-4.4 3.6ZM16.3 14a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4Z"/></svg>
-              </span>
-              <span class="m3-navigation-rail__label">Localhost</span>
-            </button>
-          </li>
+          <li><button type="button" class="m3-navigation-rail__item is-active" aria-current="page" data-value="dashboard"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-dash"/></svg></span><span class="m3-navigation-rail__label">Dashboard</span></button></li>
+          <li><button type="button" class="m3-navigation-rail__item" data-value="console"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-term"/></svg><span id="rail-badge-console" class="m3-navigation-rail__badge" aria-hidden="true" hidden>0</span></span><span class="m3-navigation-rail__label">Console</span></button></li>
+          <li><button type="button" class="m3-navigation-rail__item" data-value="files"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="m3-navigation-rail__label">Files</span></button></li>
+          <li><button type="button" class="m3-navigation-rail__item" data-value="network"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-net"/></svg></span><span class="m3-navigation-rail__label">Network</span></button></li>
+          <li><button type="button" class="m3-navigation-rail__item" data-value="keys"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-key"/></svg><span id="rail-badge-keys" class="m3-navigation-rail__badge" aria-hidden="true" hidden>0</span></span><span class="m3-navigation-rail__label">Keys</span></button></li>
         </ul>
-
         <div class="m3-navigation-rail__footer">
-          <button type="button" id="rail-vault-btn" class="m3-navigation-rail__item" data-value="vault" data-m3-dialog-open="#vault-dialog">
-            <span class="m3-navigation-rail__pill">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2Zm-6 9a2 2 0 1 1 2-2 2 2 0 0 1-2 2Zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0Z"/></svg>
-            </span>
-            <span class="m3-navigation-rail__label">Vault</span>
-          </button>
-          <button type="button" class="m3-navigation-rail__item" data-value="appearance" data-m3-sheet-open="#appearance-sheet">
-            <span class="m3-navigation-rail__pill">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8Z"/></svg>
-            </span>
-            <span class="m3-navigation-rail__label">Theme</span>
-          </button>
+          <button type="button" id="rail-setup-btn" class="m3-navigation-rail__item" data-value="setup" data-overlay-trigger="true"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-setup"/></svg></span><span class="m3-navigation-rail__label">Setup</span></button>
+          <button type="button" id="rail-settings-btn" class="m3-navigation-rail__item" data-value="settings" data-overlay-trigger="true"><span class="m3-navigation-rail__pill"><svg class="m3-icon" aria-hidden="true"><use href="#i-gear"/></svg></span><span class="m3-navigation-rail__label">Settings</span></button>
         </div>
       </nav>
     </aside>
 
     <div class="m3-shell__main">
-      <header class="m3-app-bar m3-app-bar--sticky term-appbar">
+      <header id="app-bar" class="m3-app-bar m3-app-bar--sticky">
         <div class="m3-app-bar__row">
-          <div class="term-brand">
-            <span class="m3-app-bar__title">WebTerm</span>
-            <span id="host-pill" class="term-status-pill" role="status">
-              <span id="status-dot" class="term-status-dot" aria-hidden="true"></span>
-              <span id="host-badge">Offline</span>
-            </span>
-          </div>
-
+          <span id="app-bar-title" class="m3-app-bar__title">WebTerm Studio</span>
           <div class="m3-app-bar__trailing">
-            <button type="button" id="header-connect-btn" class="m3-icon-button m3-icon-button--standard" data-m3-dialog-open="#connect-dialog" data-m3-tooltip="Switch host" aria-label="Switch host" hidden>
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10Zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4Zm-3-4h8v2H8Z"/></svg>
-            </button>
-            <button type="button" id="disconnect-btn" class="m3-icon-button m3-icon-button--standard" data-m3-tooltip="Disconnect all panes" aria-label="Disconnect all panes" hidden>
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3h-2v10h2V3Zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-11.41-5.41L6.17 5.17A8.96 8.96 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83Z"/></svg>
-            </button>
-            <button type="button" class="m3-icon-button m3-icon-button--standard term-mobile-only" data-m3-sheet-open="#appearance-sheet" aria-label="Theme settings">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8Z"/></svg>
-            </button>
+            <span class="m3-badge-anchor">
+              <button type="button" id="hdr-connect-btn" class="m3-app-bar__action m3-state-layer" data-m3-tooltip="Connect bridge" aria-label="Connect bridge"><svg class="m3-icon" aria-hidden="true"><use href="#i-link"/></svg></button>
+              <span id="hdr-connect-dot" class="m3-badge m3-badge--small" aria-hidden="true" hidden></span>
+            </span>
+            <button type="button" id="hdr-vault-btn" class="m3-app-bar__action m3-state-layer" data-m3-tooltip="Vault" aria-label="Vault security" hidden><svg class="m3-icon" aria-hidden="true"><use href="#i-lock"/></svg></button>
+            <button type="button" id="hdr-settings-btn" class="m3-app-bar__action m3-state-layer m3-only-compact" aria-label="Settings"><svg class="m3-icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
           </div>
         </div>
       </header>
 
-      <div id="session-bar" class="term-session-bar" hidden>
-        <div class="term-session-bar__group">
-          <button type="button" id="new-pane-btn" class="m3-button m3-button--tonal m3-button--xs">
-            <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-            <span class="m3-button__label">Split</span>
-          </button>
-
-          <button type="button" class="m3-button m3-button--outlined m3-button--xs" data-m3-sheet-open="#sessions-sheet">
-            <span class="m3-button__label">Sessions</span>
-          </button>
-
-          <button type="button" id="record-macro-btn" class="m3-button m3-button--outlined m3-button--xs" aria-pressed="false">
-            <span id="record-macro-label" class="m3-button__label">Record</span>
-          </button>
-        </div>
-
-        <div class="term-session-bar__group">
-          <button type="button" id="syntax-btn" class="m3-chip m3-chip--filter is-selected m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="true">
-            <span class="m3-chip__check" aria-hidden="true">
-              <svg class="m3-icon" viewBox="0 0 24 24" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg>
-            </span>
-            <span class="m3-chip__label">Syntax</span>
-          </button>
-
-          <button type="button" id="broadcast-btn" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false">
-            <span class="m3-chip__check" aria-hidden="true">
-              <svg class="m3-icon" viewBox="0 0 24 24" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg>
-            </span>
-            <span class="m3-chip__label">MultiExec</span>
-          </button>
-        </div>
-      </div>
-
-      <main class="m3-shell__content term-workspace">
-        <section id="launchpad" class="term-launchpad-wrap" aria-label="Connect and setup workspace">
-          <div class="term-launchpad-grid">
-            <article class="m3-card m3-card--outlined term-launchpad">
-              <div class="term-launchpad__head">
-                <div class="term-launchpad__mark" aria-hidden="true">
-                  <svg class="m3-icon" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Zm-10-1h8v-2h-8v2Zm-4-1.5 1.4 1.4 3.5-3.5-3.5-3.5L6 11.3l2.1 2.1L6 15.5Z"/></svg>
+      <main id="main-content" class="m3-shell__content" tabindex="-1">
+        <section id="route-dashboard" data-route="dashboard">
+          <div class="m3-layout-grid">
+            <div class="m3-col-span-full m3-page-header">
+              <div class="m3-page-header__copy">
+                <div class="m3-row m3-row--tight term-row-wrap">
+                  <h1 class="m3-headline-small-emphasized">Workspace Dashboard</h1>
+                  <span id="dash-status-badge" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Disconnected</span>
                 </div>
-                <div>
-                  <h1 class="m3-title-large">Connect to Terminal</h1>
-                  <p class="m3-body-medium term-muted">Start the bridge on the right, then unlock full MobaXterm tools.</p>
-                </div>
+                <p class="m3-body-medium term-muted">Saved sessions, bridge status, and active host consoles.</p>
               </div>
-
-              <form id="launchpad-form" class="m3-stack">
-                <input type="hidden" name="mode" value="local" />
-                <div class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Connection mode" data-selection="single" data-mode-group="launchpad">
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
-                </div>
-
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="lp-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
-                      <label class="m3-text-field__label" for="lp-endpoint">Bridge URL or LAN VM IP (e.g. 192.168.10.12)</label>
-                    </div>
-                  </div>
-                </div>
-                <p id="lp-lan-hint" class="m3-body-small term-muted" hidden></p>
-
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="lp-secret" name="secret" type="password" placeholder=" " />
-                      <label class="m3-text-field__label" for="lp-secret">Credential user:pass (optional)</label>
-                    </div>
-                  </div>
-                </div>
-
-                <button type="submit" class="m3-button m3-button--filled m3-button--md term-full-btn">
-                  <span class="m3-button__label">Connect Session</span>
-                </button>
-              </form>
-            </article>
-
-            <article class="m3-card m3-card--outlined term-guide">
-              <div class="term-guide__head">
-                <h2 class="m3-title-large">Quick Setup Guide</h2>
-                <p class="m3-body-medium term-muted">Zero compiling. Pick your OS and run the 2 commands.</p>
-              </div>
-
-              <div class="m3-tabs m3-tabs--secondary" id="setup-tabs">
-                <div class="m3-tabs__tablist" role="tablist" aria-label="Operating system setup">
-                  <button type="button" id="tab-win" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-win" tabindex="0">
-                    <span class="m3-tabs__content">Windows</span>
-                  </button>
-                  <button type="button" id="tab-mac" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-mac" tabindex="-1">
-                    <span class="m3-tabs__content">macOS</span>
-                  </button>
-                  <button type="button" id="tab-linux" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-linux" tabindex="-1">
-                    <span class="m3-tabs__content">Linux</span>
-                  </button>
-                  <button type="button" id="tab-remote" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-remote" tabindex="-1">
-                    <span class="m3-tabs__content">Remote</span>
-                  </button>
-                  <span class="m3-tabs__indicator" aria-hidden="true"></span>
-                </div>
-
-                <div class="m3-tabs__panels">
-                  <div id="panel-win" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-win">
-                    <div class="term-step">
-                      <span class="term-step__num">1</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Download native-built ttyd 1.7.3 once (avoids Win11 crash)</div>
-                        <p class="m3-body-small term-muted">Press Win, open PowerShell (Normal or Admin), and paste:</p>
-                        <div class="term-snippet">
-                          <code id="cmd-win-dl" class="term-code">Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/1.7.3/ttyd.win32.exe" -OutFile "$HOME\ttyd.exe"; Unblock-File "$HOME\ttyd.exe"</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-win-dl"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">2</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Start the local PowerShell bridge</div>
-                        <p class="m3-body-small term-muted">Uses <code>-w C:\</code> so usernames with spaces never crash on connect.</p>
-                        <div class="term-snippet">
-                          <code id="cmd-win-run" class="term-code">&amp; "$HOME\ttyd.exe" -W -i 127.0.0.1 -p 7681 -w C:\ C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-win-run"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">3</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Wait for <code>Listening on port: 7681</code>, then click Connect Session</div>
-                        <p class="m3-body-small term-muted">Keep PowerShell minimized while using Sessions, Files, Tunnels &amp; Macros.</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div id="panel-mac" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-mac" hidden>
-                    <div class="term-step">
-                      <span class="term-step__num">1</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Install ttyd once via Homebrew</div>
-                        <p class="m3-body-small term-muted">Open Terminal (Cmd + Space → Terminal) and run:</p>
-                        <div class="term-snippet">
-                          <code id="cmd-mac-dl" class="term-code">brew install ttyd</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-mac-dl"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">2</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Start the local zsh bridge</div>
-                        <p class="m3-body-small term-muted">Locked to <code>127.0.0.1</code> so only your browser can reach it.</p>
-                        <div class="term-snippet">
-                          <code id="cmd-mac-run" class="term-code">ttyd -W -i 127.0.0.1 -p 7681 zsh -l</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-mac-run"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">3</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">See <code>Listening on port: 7681</code>, then click Connect Session</div>
-                        <p class="m3-body-small term-muted">Leave Terminal minimized while using WebTerm.</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div id="panel-linux" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-linux" hidden>
-                    <div class="term-step">
-                      <span class="term-step__num">1</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Install ttyd once (Ubuntu / Debian)</div>
-                        <p class="m3-body-small term-muted">Open your shell and install the official package:</p>
-                        <div class="term-snippet">
-                          <code id="cmd-lin-dl" class="term-code">sudo apt update &amp;&amp; sudo apt install -y ttyd</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-lin-dl"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">2</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Start the local bash bridge</div>
-                        <p class="m3-body-small term-muted">Runs a full login shell locked to localhost:</p>
-                        <div class="term-snippet">
-                          <code id="cmd-lin-run" class="term-code">ttyd -W -i 127.0.0.1 -p 7681 bash -l</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-lin-run"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">3</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">See <code>Listening on port: 7681</code>, then click Connect Session</div>
-                        <p class="m3-body-small term-muted">For remote VPS access, add an SSH entry inside Sessions.</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div id="panel-remote" class="m3-tabs__panel term-steps" role="tabpanel" aria-labelledby="tab-remote" hidden>
-                    <div class="term-step">
-                      <span class="term-step__num">1</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Download cloudflared once (Windows)</div>
-                        <p class="m3-body-small term-muted">On Mac use <code>brew install cloudflared</code>. Keep ttyd running in window #1.</p>
-                        <div class="term-snippet">
-                          <code id="cmd-rem-dl" class="term-code">Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$HOME\cloudflared.exe"</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-rem-dl"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">2</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Open a 2nd terminal and start the tunnel</div>
-                        <p class="m3-body-small term-muted">Works behind home Wi-Fi or firewalls with zero port forwarding:</p>
-                        <div class="term-snippet">
-                          <code id="cmd-rem-run" class="term-code">&amp; "$HOME\cloudflared.exe" tunnel --url http://127.0.0.1:7681</code>
-                          <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#cmd-rem-run"><span class="m3-button__label">Copy</span></button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="term-step">
-                      <span class="term-step__num">3</span>
-                      <div class="term-step__body">
-                        <div class="m3-title-small">Paste the printed <code>trycloudflare.com</code> URL into Cloudflare Tunnel mode</div>
-                        <p class="m3-body-small term-muted">Tip: add <code>-c user:pass</code> to ttyd before exposing a remote tunnel.</p>
-                      </div>
-                    </div>
+              <div class="m3-page-header__actions">
+                <button type="button" id="find-vms-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Find VMs</span></button>
+                <div id="dash-add-split" class="m3-split-button m3-split-button--filled">
+                  <button type="button" id="dash-add-primary-btn" class="m3-split-button__action"><svg class="m3-icon" aria-hidden="true"><use href="#i-plus"/></svg><span class="m3-split-button__label">New Session</span></button>
+                  <button type="button" class="m3-split-button__trigger" aria-label="More add options" aria-haspopup="menu" aria-expanded="false"><svg class="m3-split-button__chevron" aria-hidden="true"><use href="#i-chev"/></svg></button>
+                  <div class="m3-split-button__menu" role="menu" hidden>
+                    <button type="button" class="m3-split-button__menuitem" role="menuitem" data-value="paste">Paste SSH Command</button>
+                    <button type="button" class="m3-split-button__menuitem" role="menuitem" data-value="import-key">Import Key</button>
+                    <button type="button" class="m3-split-button__menuitem" role="menuitem" data-value="quick-connect">Focus Quick Connect</button>
                   </div>
                 </div>
               </div>
-            </article>
+            </div>
+
+            <div id="banner-vault-locked" class="m3-col-span-full m3-banner m3-banner--tonal" role="region" aria-label="Vault locked" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
+              <div class="m3-banner__content"><p class="m3-banner__message">Vault is locked. Unlock it to load saved sessions and SSH keys.</p></div>
+              <div class="m3-banner__actions"><button type="button" id="banner-unlock-btn" class="m3-button m3-button--text m3-banner__action">Unlock Vault</button></div>
+            </div>
+            <div id="banner-offline" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
+              <div class="m3-banner__content"><p class="m3-banner__message">Bridge is offline. Connect to launch sessions or inspect files.</p></div>
+              <div class="m3-banner__actions">
+                <button type="button" id="banner-setup-btn" class="m3-button m3-button--text m3-banner__action">Setup Guide</button>
+                <button type="button" id="banner-connect-btn" class="m3-button m3-button--text m3-banner__action">Connect</button>
+              </div>
+            </div>
+            <div id="banner-doctor" class="m3-col-span-full m3-banner m3-banner--tonal" role="region" aria-label="Connection diagnostics" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-warn"/></svg></span>
+              <div class="m3-banner__content"><p id="doctor-msg" class="m3-banner__message"></p></div>
+              <div class="m3-banner__actions">
+                <button type="button" id="doctor-copy-btn" class="m3-button m3-button--text m3-banner__action" hidden>Copy Fix</button>
+                <a id="doctor-ip-link" class="m3-button m3-button--text m3-banner__action" href="https://checkip.amazonaws.com" target="_blank" rel="noopener noreferrer" hidden>Check My IP</a>
+                <button type="button" id="doctor-dismiss-btn" class="m3-button m3-button--text m3-banner__action">Dismiss</button>
+              </div>
+            </div>
+
+            <article class="m3-card m3-card--filled m3-col-span-2 m3-col-span-md-2 m3-col-span-lg-3 term-kpi"><div class="m3-card__body"><p class="m3-label-medium term-muted">Sessions</p><p id="kpi-sessions" class="m3-headline-medium-emphasized term-kpi__val">0</p><p id="kpi-sessions-sub" class="m3-body-small term-muted">Saved hosts</p></div></article>
+            <article class="m3-card m3-card--filled m3-col-span-2 m3-col-span-md-2 m3-col-span-lg-3 term-kpi"><div class="m3-card__body"><p class="m3-label-medium term-muted">Active Panes</p><p id="kpi-panes" class="m3-headline-medium-emphasized term-kpi__val">0</p><p id="kpi-panes-sub" class="m3-body-small term-muted">Open consoles</p></div></article>
+            <article class="m3-card m3-card--filled m3-col-span-2 m3-col-span-md-2 m3-col-span-lg-3 term-kpi"><div class="m3-card__body"><p class="m3-label-medium term-muted">SSH Keys</p><p id="kpi-keys" class="m3-headline-medium-emphasized term-kpi__val">0</p><p id="kpi-keys-sub" class="m3-body-small term-muted">Stored keys</p></div></article>
+            <article class="m3-card m3-card--filled m3-col-span-2 m3-col-span-md-2 m3-col-span-lg-3 term-kpi"><div class="m3-card__body"><p class="m3-label-medium term-muted">Tunnels</p><p id="kpi-tunnels" class="m3-headline-medium-emphasized term-kpi__val">0</p><p id="kpi-tunnels-sub" class="m3-body-small term-muted">Port forwards</p></div></article>
+
+            <div class="m3-col-span-full m3-pane-layout m3-pane-layout--supporting">
+              <section class="m3-stack" aria-label="Saved sessions">
+                <div class="m3-toolbar">
+                  <div class="m3-toolbar__start">
+                    <search id="sessions-search-bar" class="m3-search-bar m3-search-bar--inline" data-m3-search-bar>
+                      <div class="m3-search-bar__bar">
+                        <button class="m3-search-bar__leading" type="button" aria-label="Search sessions"><svg class="m3-icon m3-search-bar__icon-search" aria-hidden="true"><use href="#i-search"/></svg></button>
+                        <input class="m3-search-bar__input" id="sessions-search" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off" />
+                        <button class="m3-search-bar__clear" type="button" data-m3-clear aria-label="Clear search" hidden><svg class="m3-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+                      </div>
+                    </search>
+                    <div id="sessions-filter-chips" class="m3-chip-group" role="group" aria-label="Filter sessions">
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="ssh"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">SSH</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="wsl"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">WSL</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="local"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">Local</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="rdp"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">RDP</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="vnc"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">VNC</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="protocol" data-value="serial"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">Serial</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="flag" data-value="key"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">Has Key</span></button>
+                      <button type="button" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false" data-filter-kind="flag" data-value="active"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">Active</span></button>
+                      <button type="button" id="sessions-clear-filters-btn" class="m3-button m3-button--text m3-button--xs" hidden><span class="m3-button__label">Clear</span></button>
+                    </div>
+                  </div>
+                  <div class="m3-toolbar__end">
+                    <div id="sessions-bulk-bar" class="m3-row m3-row--tight" hidden>
+                      <span id="sessions-sel-count" class="m3-label-medium term-muted">0 selected</span>
+                      <button type="button" id="sessions-bulk-launch-btn" class="m3-button m3-button--tonal m3-button--xs"><span class="m3-button__label">Launch</span></button>
+                      <button type="button" id="sessions-bulk-delete-btn" class="m3-button m3-button--text m3-button--xs term-danger-btn"><span class="m3-button__label">Delete</span></button>
+                    </div>
+                    <div id="sessions-density-group" class="m3-button-group m3-button-group--connected" role="radiogroup" aria-label="Table density" data-selection="single">
+                      <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="comfortable">Default</button>
+                      <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="compact">Compact</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="m3-table-container m3-table-container--sticky" tabindex="0" role="region" aria-labelledby="sessions-tbl-cap">
+                  <table id="sessions-table" class="m3-table m3-table--sticky-header m3-table--comfortable" data-m3-table>
+                    <caption id="sessions-tbl-cap" class="m3-table__caption m3-table__caption--sr-only">Saved sessions and servers</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" class="m3-table__cell--checkbox"><input type="checkbox" id="sessions-select-all" class="m3-table__checkbox" data-m3-table-select-all aria-label="Select all sessions" /></th>
+                        <th scope="col" data-m3-sort data-type="text" aria-sort="ascending"><button type="button" class="m3-table__sort-btn">Name<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Protocol<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Endpoint<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Auth / Key<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" data-m3-sort data-type="text" class="term-col-folder"><button type="button" class="m3-table__sort-btn">Folder<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" data-m3-sort data-type="number"><button type="button" class="m3-table__sort-btn">Status<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                        <th scope="col" class="m3-table__cell--actions">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sessions-tbody">
+                      <tr id="sessions-empty-row" data-m3-table-empty hidden><td colspan="8" class="m3-table__empty-cell"><span id="sessions-empty-msg">No sessions saved yet.</span></td></tr>
+                    </tbody>
+                  </table>
+                  <div id="sessions-table-status" class="m3-table__status" role="status" aria-live="polite"></div>
+                </div>
+              </section>
+
+              <aside class="m3-pane m3-stack" aria-label="Bridge and host status">
+                <article class="m3-card m3-card--outlined">
+                  <header class="m3-card__header"><h2 class="m3-card__title">Quick Connect</h2></header>
+                  <div class="m3-card__body">
+                    <form id="quick-connect-form" class="m3-stack">
+                      <input type="hidden" name="mode" value="local" />
+                      <div id="qc-mode-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Bridge mode" data-selection="single">
+                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
+                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
+                      </div>
+                      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                        <input class="m3-text-field__input" id="qc-endpoint" name="endpoint" value="ws://127.0.0.1:7681/ws" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="qc-endpoint">Bridge endpoint</label>
+                      </div></div></div>
+                      <p id="qc-lan-hint" class="m3-body-small term-muted" hidden>Use a strong bridge secret when connecting over LAN.</p>
+                      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                        <input class="m3-text-field__input" id="qc-secret" name="secret" type="password" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="qc-secret">Bridge secret token</label>
+                      </div></div></div>
+                      <p id="qc-cred-warn" class="m3-body-small term-warn-text" hidden>Set a bridge secret to prevent cross-site WebSocket hijacking (CSWSH).</p>
+                      <div class="m3-row m3-row--tight term-row-wrap">
+                        <button type="submit" id="qc-submit-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Connect</span></button>
+                        <button type="button" id="qc-disconnect-btn" class="m3-button m3-button--outlined" hidden><span class="m3-button__label">Disconnect</span></button>
+                      </div>
+                    </form>
+                  </div>
+                </article>
+
+                <article id="telemetry-card" class="m3-card m3-card--filled">
+                  <header class="m3-card__header">
+                    <div class="m3-row m3-row--between">
+                      <h2 class="m3-card__title">Host Telemetry</h2>
+                      <button type="button" id="mon-toggle-btn" class="m3-button m3-button--text m3-button--xs" aria-pressed="false" disabled><span id="mon-toggle-label" class="m3-button__label">Pause</span></button>
+                    </div>
+                  </header>
+                  <div class="m3-card__body m3-stack">
+                    <div class="m3-stack m3-stack--tight">
+                      <div class="m3-row m3-row--between"><span class="m3-label-medium">CPU</span><span id="mon-cpu-val" class="m3-label-medium term-muted">&mdash;</span></div>
+                      <div id="mon-cpu-bar" class="m3-progress" role="progressbar" aria-label="CPU usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="m3-progress__linear" aria-hidden="true"><div class="m3-progress__active"></div><div class="m3-progress__active-secondary"></div><div class="m3-progress__track"><span class="m3-progress__stop"></span></div></div></div>
+                    </div>
+                    <div class="m3-stack m3-stack--tight">
+                      <div class="m3-row m3-row--between"><span class="m3-label-medium">RAM</span><span id="mon-ram-val" class="m3-label-medium term-muted">&mdash;</span></div>
+                      <div id="mon-ram-bar" class="m3-progress" role="progressbar" aria-label="Memory usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="m3-progress__linear" aria-hidden="true"><div class="m3-progress__active"></div><div class="m3-progress__active-secondary"></div><div class="m3-progress__track"><span class="m3-progress__stop"></span></div></div></div>
+                    </div>
+                    <div class="m3-stack m3-stack--tight">
+                      <div class="m3-row m3-row--between"><span class="m3-label-medium">Disk</span><span id="mon-disk-val" class="m3-label-medium term-muted">&mdash;</span></div>
+                      <div id="mon-disk-bar" class="m3-progress" role="progressbar" aria-label="Disk usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="m3-progress__linear" aria-hidden="true"><div class="m3-progress__active"></div><div class="m3-progress__active-secondary"></div><div class="m3-progress__track"><span class="m3-progress__stop"></span></div></div></div>
+                    </div>
+                    <div class="m3-stack m3-stack--tight">
+                      <h3 class="m3-label-large term-muted">Active Panes</h3>
+                      <ul id="active-panes-list" class="m3-list m3-list--segmented" role="list" aria-label="Active terminal panes"></ul>
+                    </div>
+                  </div>
+                </article>
+
+                <article id="discovered-vms-card" class="m3-card m3-card--outlined" hidden>
+                  <header class="m3-card__header"><h2 class="m3-card__title">Discovered VMs</h2></header>
+                  <div class="m3-card__body"><ul id="discovered-vms-list" class="m3-list m3-list--segmented" role="list" aria-label="Discovered virtual machines"></ul></div>
+                </article>
+
+                <div id="dash-setup-card" class="m3-accordion" data-m3-accordion="single">
+                  <details class="m3-accordion__item">
+                    <summary class="m3-accordion__trigger m3-state-layer">
+                      <span class="m3-accordion__trigger-text"><span class="m3-accordion__title">Quick Bridge Setup</span></span>
+                      <svg class="m3-icon m3-accordion__chevron" aria-hidden="true"><use href="#i-chev"/></svg>
+                    </summary>
+                    <div class="m3-accordion__content m3-stack m3-stack--tight">
+                      <p class="m3-body-small term-muted">Install the bridge agent on your host and generate a shared secret token to connect.</p>
+                      <button type="button" class="m3-button m3-button--tonal" data-open-setup><span class="m3-button__label">Open Setup &amp; Token Generator</span></button>
+                    </div>
+                  </details>
+                </div>
+              </aside>
+            </div>
           </div>
         </section>
 
-        <section id="pane-grid" class="term-grid" aria-label="Terminal workspace" hidden></section>
-      </main>
+        <section id="route-console" class="term-console-route" data-route="console" hidden>
+          <h1 class="term-sr-only">Terminal Console</h1>
+          <div class="m3-toolbar term-console-toolbar">
+            <div class="m3-toolbar__start">
+              <button type="button" id="console-split-btn" class="m3-button m3-button--tonal m3-button--xs"><svg class="m3-icon" aria-hidden="true"><use href="#i-split"/></svg><span class="m3-button__label">Split</span></button>
+              <button type="button" id="console-macros-btn" class="m3-button m3-button--outlined m3-button--xs"><svg class="m3-icon" aria-hidden="true"><use href="#i-code"/></svg><span class="m3-button__label">Macros</span></button>
+              <button type="button" id="console-record-btn" class="m3-button m3-button--outlined m3-button--xs" data-m3-toggle aria-pressed="false"><svg class="m3-icon" aria-hidden="true"><use href="#i-rec"/></svg><span id="console-record-label" class="m3-button__label">Record</span></button>
+            </div>
+            <div class="m3-toolbar__end">
+              <button type="button" id="console-syntax-chip" class="m3-chip m3-chip--filter is-selected m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="true"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">Syntax</span></button>
+              <button type="button" id="console-multi-chip" class="m3-chip m3-chip--filter m3-state-layer" data-m3-chip="filter" data-m3-ripple aria-pressed="false"><span class="m3-chip__check" aria-hidden="true"><svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true" data-m3-stroke="true"><path d="M5 12.5 9.5 17 19 7"/></svg></span><span class="m3-chip__label">MultiExec</span></button>
+              <div id="console-layout-group" class="m3-button-group m3-button-group--connected m3-button-group--xs" role="radiogroup" aria-label="Pane layout" data-selection="single">
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="auto">Auto</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="1">1 Col</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="2">2 Col</button>
+              </div>
+            </div>
+          </div>
+          <article id="console-empty" class="m3-card m3-card--outlined term-empty-card">
+            <header class="m3-card__header"><h2 class="m3-card__title">No Active Terminals</h2><p class="m3-card__subtitle">Connect your bridge or launch a saved session.</p></header>
+            <div class="m3-card__actions">
+              <button type="button" id="console-empty-dash-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Open Dashboard</span></button>
+              <button type="button" id="console-empty-connect-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Connect Bridge</span></button>
+            </div>
+          </article>
+          <div id="pane-grid" class="term-grid" data-layout="auto" hidden></div>
+          <footer id="monitor-bar" class="term-monitor-bar" hidden>
+            <span class="m3-label-medium"><span class="term-muted">CPU</span> <span id="foot-cpu">&mdash;</span></span>
+            <span class="m3-label-medium"><span class="term-muted">RAM</span> <span id="foot-ram">&mdash;</span></span>
+            <span class="m3-label-medium"><span class="term-muted">Disk</span> <span id="foot-disk">&mdash;</span></span>
+            <span class="m3-label-medium"><span class="term-muted">Tunnels</span> <span id="foot-tunnels">0</span></span>
+          </footer>
+        </section>
 
-      <footer id="monitor-bar" class="term-monitor-bar" hidden>
-        <div class="term-monitor-bar__metrics">
-          <span id="mon-cpu">CPU --%</span>
-          <span id="mon-ram">RAM --%</span>
-          <span id="mon-disk">Disk --%</span>
-          <span id="mon-tunnels">Tunnels 0</span>
-        </div>
-        <button type="button" id="mon-toggle-btn" class="m3-button m3-button--text m3-button--xs">
-          <span id="mon-toggle-label" class="m3-button__label">Pause</span>
-        </button>
-      </footer>
+        <section id="route-files" data-route="files" hidden>
+          <div class="m3-layout-grid">
+            <div class="m3-col-span-full m3-page-header">
+              <div class="m3-page-header__copy"><h1 class="m3-headline-small-emphasized">Files</h1><p class="m3-body-medium term-muted">Browse and edit local host or remote SFTP files.</p></div>
+            </div>
+            <div id="files-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
+              <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to browse host or SFTP files.</p></div>
+            </div>
+            <div class="m3-col-span-full m3-pane-layout m3-pane-layout--list-detail">
+              <section id="files-dropzone" class="m3-pane m3-stack m3-stack--tight" aria-label="File browser">
+                <div id="files-mode-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="File mode" data-selection="single">
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Local Host</button>
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="sftp">Remote SFTP</button>
+                </div>
+                <div id="files-sftp-wrap" class="m3-stack m3-stack--tight" hidden>
+                  <div id="files-session-select" class="m3-select m3-select--outlined" data-m3-select>
+                    <input type="hidden" name="sftpSession" value="" />
+                    <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="files-session-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="files-session-select-list" aria-labelledby="files-session-select-lbl files-session-select-val"><span class="m3-select__field"><span id="files-session-select-val" class="m3-select__value"></span><span id="files-session-select-lbl" class="m3-select__label">Saved SSH session</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+                    <ul id="files-session-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="files-session-select-lbl" hidden></ul>
+                  </div>
+                  <div class="m3-row m3-row--form term-row-wrap">
+                    <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="files-sftp-target" name="sftpTarget" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="files-sftp-target">Target (user@host)</label>
+                    </div></div></div>
+                    <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="files-sftp-port" name="sftpPort" type="number" min="1" max="65535" value="22" placeholder=" " /><label class="m3-text-field__label" for="files-sftp-port">Port</label>
+                    </div></div></div>
+                  </div>
+                </div>
+                <nav class="m3-breadcrumbs" aria-label="Directory path"><ol id="files-breadcrumbs" class="m3-breadcrumbs__list"></ol></nav>
+                <form id="files-path-form" class="m3-row m3-row--form term-row-wrap">
+                  <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                    <input class="m3-text-field__input" id="cwd-input" name="cwd" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="cwd-input">Current path</label>
+                  </div></div></div>
+                  <button type="submit" id="files-go-btn" class="m3-button m3-button--tonal"><span class="m3-button__label">Go</span></button>
+                  <button type="button" id="files-upload-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Upload</span></button>
+                  <input type="file" id="files-upload-input" multiple hidden />
+                </form>
+                <div id="files-loading" class="m3-progress m3-progress--indeterminate" role="progressbar" aria-label="Loading files" hidden><div class="m3-progress__linear" aria-hidden="true"><div class="m3-progress__active"></div><div class="m3-progress__active-secondary"></div><div class="m3-progress__track"></div></div></div>
+                <p id="files-empty" class="m3-body-medium term-muted" hidden>This directory is empty.</p>
+                <ul id="file-list" class="m3-list m3-list--segmented" role="list" aria-label="Directory entries"></ul>
+              </section>
+              <section id="editor-pane" class="m3-pane m3-pane--elevated m3-stack m3-stack--tight" aria-label="File editor" hidden>
+                <div class="m3-row m3-row--between term-row-wrap">
+                  <div class="m3-row m3-row--tight"><h2 id="editor-path" class="m3-title-small"></h2><span id="editor-dirty-badge" class="m3-badge m3-badge--text m3-badge--tonal" role="status" hidden>Unsaved</span></div>
+                  <div class="m3-row m3-row--tight">
+                    <button type="button" id="editor-save-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Save</span></button>
+                    <button type="button" id="editor-close-btn" class="m3-icon-button m3-icon-button--standard" aria-label="Close editor"><svg class="m3-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+                  </div>
+                </div>
+                <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                  <textarea class="m3-text-field__input term-editor" id="editor-area" name="content" rows="18" spellcheck="false" placeholder=" "></textarea><label class="m3-text-field__label" for="editor-area">File contents</label>
+                </div></div></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section id="route-network" data-route="network" hidden>
+          <div class="m3-layout-grid">
+            <div class="m3-col-span-full m3-page-header">
+              <div class="m3-page-header__copy"><h1 class="m3-headline-small-emphasized">Network &amp; Tools</h1><p class="m3-body-medium term-muted">SSH tunnels, forwarded app preview, and diagnostics.</p></div>
+            </div>
+            <div id="network-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
+              <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to manage tunnels or run network tools.</p></div>
+            </div>
+            <div id="network-tabs" class="m3-col-span-full m3-tabs m3-tabs--secondary">
+              <div class="m3-tabs__tablist" role="tablist" aria-label="Network sections">
+                <button type="button" id="tab-net-tunnels" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-tunnels" tabindex="0" data-value="tunnels"><span class="m3-tabs__content">Tunnels</span></button>
+                <button type="button" id="tab-net-preview" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-preview" tabindex="-1" data-value="preview"><span class="m3-tabs__content">Preview</span></button>
+                <button type="button" id="tab-net-diagnostics" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-diagnostics" tabindex="-1" data-value="diagnostics"><span class="m3-tabs__content">Diagnostics</span></button>
+                <span class="m3-tabs__indicator" aria-hidden="true"></span>
+              </div>
+              <div class="m3-tabs__panels">
+                <div id="panel-tunnels" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-net-tunnels">
+                  <div class="m3-table-container m3-table-container--sticky" tabindex="0" role="region" aria-labelledby="tunnels-tbl-cap">
+                    <table id="tunnels-table" class="m3-table m3-table--sticky-header" data-m3-table>
+                      <caption id="tunnels-tbl-cap" class="m3-table__caption m3-table__caption--sr-only">Configured SSH tunnels</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col" data-m3-sort data-type="text" aria-sort="ascending"><button type="button" class="m3-table__sort-btn">Name<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                          <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Type<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                          <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Mapping<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                          <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">SSH Host<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                          <th scope="col" data-m3-sort data-type="number"><button type="button" class="m3-table__sort-btn">Status<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                          <th scope="col" class="m3-table__cell--actions">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tunnels-tbody"><tr id="tunnels-empty-row" data-m3-table-empty hidden><td colspan="6" class="m3-table__empty-cell">No tunnels configured yet.</td></tr></tbody>
+                    </table>
+                    <div class="m3-table__status" role="status" aria-live="polite"></div>
+                  </div>
+                  <article class="m3-card m3-card--outlined">
+                    <header class="m3-card__header"><h2 class="m3-card__title">Tunnel Configuration</h2></header>
+                    <div class="m3-card__body">
+                      <form id="tunnel-form" class="m3-stack">
+                        <div id="tun-type-group" class="m3-button-group m3-button-group--connected m3-button-group--wrap" role="radiogroup" aria-label="Tunnel direction" data-selection="single">
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="L">Local (-L)</button>
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="R">Remote (-R)</button>
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="D">SOCKS (-D)</button>
+                        </div>
+                        <div id="tun-session-select" class="m3-select m3-select--outlined" data-m3-select>
+                          <input type="hidden" name="session" value="" />
+                          <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="tun-session-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="tun-session-select-list" aria-labelledby="tun-session-select-lbl tun-session-select-val"><span class="m3-select__field"><span id="tun-session-select-val" class="m3-select__value"></span><span id="tun-session-select-lbl" class="m3-select__label">Prefill from session</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+                          <ul id="tun-session-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="tun-session-select-lbl" hidden></ul>
+                        </div>
+                        <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                          <input class="m3-text-field__input" id="tun-name" name="name" required placeholder=" " /><label class="m3-text-field__label" for="tun-name">Tunnel name</label>
+                        </div></div></div>
+                        <div class="m3-row m3-row--form term-row-wrap">
+                          <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                            <input class="m3-text-field__input" id="tun-ssh-host" name="sshHost" required placeholder=" " /><label class="m3-text-field__label" for="tun-ssh-host">SSH host</label>
+                          </div></div></div>
+                          <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                            <input class="m3-text-field__input" id="tun-ssh-user" name="sshUser" placeholder=" " /><label class="m3-text-field__label" for="tun-ssh-user">SSH user</label>
+                          </div></div></div>
+                          <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                            <input class="m3-text-field__input" id="tun-ssh-port" name="sshPort" type="number" min="1" max="65535" value="22" placeholder=" " /><label class="m3-text-field__label" for="tun-ssh-port">SSH port</label>
+                          </div></div></div>
+                        </div>
+                        <div class="m3-row m3-row--form term-row-wrap">
+                          <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                            <input class="m3-text-field__input" id="tun-lport" name="localPort" type="number" min="1" max="65535" required placeholder=" " /><label class="m3-text-field__label" for="tun-lport">Local port</label>
+                          </div></div></div>
+                          <div id="tun-remote-row" class="m3-row m3-row--form term-grow term-row-wrap">
+                            <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                              <input class="m3-text-field__input" id="tun-rhost" name="remoteHost" value="127.0.0.1" placeholder=" " /><label class="m3-text-field__label" for="tun-rhost">Remote host</label>
+                            </div></div></div>
+                            <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                              <input class="m3-text-field__input" id="tun-rport" name="remotePort" type="number" min="1" max="65535" placeholder=" " /><label class="m3-text-field__label" for="tun-rport">Remote port</label>
+                            </div></div></div>
+                          </div>
+                        </div>
+                        <div class="m3-row m3-row--tight">
+                          <button type="submit" id="tun-submit-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Add Tunnel</span></button>
+                          <button type="button" id="tun-cancel-edit-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Cancel</span></button>
+                        </div>
+                      </form>
+                    </div>
+                  </article>
+                </div>
+
+                <div id="panel-preview" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-net-preview" hidden>
+                  <form id="preview-url-form" class="m3-row m3-row--form term-row-wrap">
+                    <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="preview-url" name="url" value="http://127.0.0.1:3000" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="preview-url">Preview URL</label>
+                    </div></div></div>
+                    <button type="submit" class="m3-button m3-button--filled"><span class="m3-button__label">Load</span></button>
+                    <button type="button" id="preview-tab-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Open Tab</span></button>
+                  </form>
+                  <div class="m3-row m3-row--form term-row-wrap">
+                    <div id="preview-vm-select" class="m3-select m3-select--outlined term-grow" data-m3-select>
+                      <input type="hidden" name="previewVm" value="" />
+                      <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="preview-vm-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="preview-vm-select-list" aria-labelledby="preview-vm-select-lbl preview-vm-select-val"><span class="m3-select__field"><span id="preview-vm-select-val" class="m3-select__value"></span><span id="preview-vm-select-lbl" class="m3-select__label">Forward from SSH host</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+                      <ul id="preview-vm-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="preview-vm-select-lbl" hidden></ul>
+                    </div>
+                    <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                      <input class="m3-text-field__input" id="preview-vm-port" name="vmPort" type="number" min="1" max="65535" value="3000" placeholder=" " /><label class="m3-text-field__label" for="preview-vm-port">Remote port</label>
+                    </div></div></div>
+                    <button type="button" id="preview-forward-btn" class="m3-button m3-button--tonal"><span class="m3-button__label">Forward &amp; Load</span></button>
+                    <button type="button" id="preview-stop-btn" class="m3-button m3-button--outlined" hidden><span class="m3-button__label">Stop</span></button>
+                  </div>
+                  <p id="preview-status" class="m3-body-small term-muted"></p>
+                  <iframe id="preview-frame" class="term-preview-frame" title="Localhost preview" sandbox="allow-scripts allow-forms allow-same-origin allow-popups"></iframe>
+                </div>
+
+                <div id="panel-diagnostics" class="m3-tabs__panel" role="tabpanel" aria-labelledby="tab-net-diagnostics" hidden>
+                  <div class="m3-grid">
+                    <article class="m3-card m3-card--outlined">
+                      <header class="m3-card__header"><h2 class="m3-card__title">Auto-Test</h2></header>
+                      <div class="m3-card__body m3-stack">
+                        <div id="selftest-shell-group" class="m3-button-group m3-button-group--connected m3-button-group--wrap" role="radiogroup" aria-label="Self-test shell" data-selection="single">
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="powershell">PowerShell</button>
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="unix">Unix</button>
+                          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="cmd">CMD</button>
+                        </div>
+                        <p id="selftest-summary" class="m3-body-small term-muted">Ready to run diagnostics.</p>
+                        <div class="m3-row m3-row--start"><button type="button" id="run-selftest-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Run Auto-Test</span></button></div>
+                        <div id="selftest-progress" class="m3-progress m3-progress--indeterminate" role="progressbar" aria-label="Self-test progress" hidden><div class="m3-progress__linear" aria-hidden="true"><div class="m3-progress__active"></div><div class="m3-progress__active-secondary"></div><div class="m3-progress__track"></div></div></div>
+                        <ul id="selftest-list" class="m3-list m3-list--segmented" role="list" aria-label="Self-test results"></ul>
+                      </div>
+                    </article>
+                    <article class="m3-card m3-card--outlined">
+                      <header class="m3-card__header"><h2 class="m3-card__title">Net Tools</h2></header>
+                      <div class="m3-card__body">
+                        <form id="nettool-form" class="m3-stack">
+                          <div id="nettool-group" class="m3-button-group m3-button-group--connected m3-button-group--wrap" role="radiogroup" aria-label="Diagnostic tool" data-selection="single">
+                            <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ping">Ping</button>
+                            <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="port">Port</button>
+                            <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="dns">DNS</button>
+                            <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="listen">Listen</button>
+                          </div>
+                          <div id="nettool-host-row" class="m3-row m3-row--form term-row-wrap">
+                            <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                              <input class="m3-text-field__input" id="nettool-host" name="host" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="nettool-host">Host or IP</label>
+                            </div></div></div>
+                            <div id="nettool-port-wrap" class="term-port-field" hidden>
+                              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                                <input class="m3-text-field__input" id="nettool-port" name="port" type="number" min="1" max="65535" placeholder=" " /><label class="m3-text-field__label" for="nettool-port">Port</label>
+                              </div></div></div>
+                            </div>
+                          </div>
+                          <div class="m3-row m3-row--start"><button type="submit" id="run-nettool-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Run</span></button></div>
+                          <pre id="nettool-output" class="term-net-out"></pre>
+                        </form>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="route-keys" data-route="keys" hidden>
+          <div class="m3-layout-grid">
+            <div class="m3-col-span-full m3-page-header">
+              <div class="m3-page-header__copy">
+                <div class="m3-row m3-row--tight term-row-wrap">
+                  <h1 class="m3-headline-small-emphasized">SSH Keys</h1>
+                  <span id="keys-agent-badge" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Agent offline</span>
+                </div>
+                <p class="m3-body-medium term-muted">Import, generate, and manage SSH private keys.</p>
+              </div>
+              <div class="m3-page-header__actions">
+                <button type="button" id="keys-scan-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Scan ~/.ssh</span></button>
+                <button type="button" id="keys-import-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Add / Generate Key</span></button>
+              </div>
+            </div>
+            <div id="keys-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
+              <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
+              <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to scan ~/.ssh or generate keys.</p></div>
+            </div>
+            <div class="m3-col-span-full m3-table-container m3-table-container--sticky" tabindex="0" role="region" aria-labelledby="keys-tbl-cap">
+              <table id="keys-table" class="m3-table m3-table--sticky-header" data-m3-table>
+                <caption id="keys-tbl-cap" class="m3-table__caption m3-table__caption--sr-only">Stored SSH keys</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-m3-sort data-type="text" aria-sort="ascending"><button type="button" class="m3-table__sort-btn">Name<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Format<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Algorithm<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Fingerprint<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" data-m3-sort data-type="text"><button type="button" class="m3-table__sort-btn">Protection<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" data-m3-sort data-type="number"><button type="button" class="m3-table__sort-btn">Sessions<svg class="m3-table__sort-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+                    <th scope="col" class="m3-table__cell--actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="keys-tbody"><tr id="keys-empty-row" data-m3-table-empty hidden><td colspan="7" class="m3-table__empty-cell">No SSH keys saved yet.</td></tr></tbody>
+              </table>
+              <div class="m3-table__status" role="status" aria-live="polite"></div>
+            </div>
+            <article id="keys-discovered-card" class="m3-card m3-card--outlined m3-col-span-full" hidden>
+              <header class="m3-card__header"><h2 class="m3-card__title">Discovered in ~/.ssh</h2></header>
+              <div class="m3-card__body"><ul id="keys-discovered-list" class="m3-list m3-list--segmented" role="list" aria-label="Discovered SSH keys"></ul></div>
+            </article>
+          </div>
+        </section>
+      </main>
     </div>
 
-    <nav class="m3-navigation-bar m3-navigation-bar--adaptive m3-shell__bottom-nav" aria-label="Mobile navigation">
+    <nav id="mobile-nav" class="m3-navigation-bar m3-navigation-bar--adaptive m3-shell__bottom-nav" aria-label="Mobile navigation">
       <ul class="m3-navigation-bar__list">
-        <li class="m3-navigation-bar__entry">
-          <button type="button" class="m3-navigation-bar__item is-active" aria-current="page" data-value="console">
-            <span class="m3-navigation-bar__icon-wrap">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8h16v10Z"/></svg>
-            </span>
-            <span class="m3-navigation-bar__label">Console</span>
-          </button>
-        </li>
-        <li class="m3-navigation-bar__entry">
-          <button type="button" class="m3-navigation-bar__item" data-value="sessions" data-m3-sheet-open="#sessions-sheet">
-            <span class="m3-navigation-bar__icon-wrap">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v4H4V6Zm0 8h16v4H4v-4Z"/></svg>
-            </span>
-            <span class="m3-navigation-bar__label">Sessions</span>
-          </button>
-        </li>
-        <li class="m3-navigation-bar__entry">
-          <button type="button" id="mob-files-btn" class="m3-navigation-bar__item" data-value="files" data-m3-sheet-open="#files-sheet" disabled>
-            <span class="m3-navigation-bar__icon-wrap">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2Z"/></svg>
-            </span>
-            <span class="m3-navigation-bar__label">Files</span>
-          </button>
-        </li>
-        <li class="m3-navigation-bar__entry">
-          <button type="button" id="mob-tunnels-btn" class="m3-navigation-bar__item" data-value="tunnels" data-m3-sheet-open="#tunnels-sheet" disabled>
-            <span class="m3-navigation-bar__icon-wrap">
-              <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10Zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4Zm-3-4h8v2H8Z"/></svg>
-            </span>
-            <span class="m3-navigation-bar__label">Tunnels</span>
-          </button>
-        </li>
+        <li class="m3-navigation-bar__entry"><button type="button" class="m3-navigation-bar__item is-active" aria-current="page" data-value="dashboard"><span class="m3-navigation-bar__icon-wrap"><svg class="m3-icon" aria-hidden="true"><use href="#i-dash"/></svg></span><span class="m3-navigation-bar__label">Dashboard</span></button></li>
+        <li class="m3-navigation-bar__entry"><button type="button" class="m3-navigation-bar__item" data-value="console"><span class="m3-navigation-bar__icon-wrap"><svg class="m3-icon" aria-hidden="true"><use href="#i-term"/></svg><span id="mob-badge-console" class="m3-navigation-bar__badge" aria-hidden="true" hidden>0</span></span><span class="m3-navigation-bar__label">Console</span></button></li>
+        <li class="m3-navigation-bar__entry"><button type="button" class="m3-navigation-bar__item" data-value="files"><span class="m3-navigation-bar__icon-wrap"><svg class="m3-icon" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="m3-navigation-bar__label">Files</span></button></li>
+        <li class="m3-navigation-bar__entry"><button type="button" class="m3-navigation-bar__item" data-value="network"><span class="m3-navigation-bar__icon-wrap"><svg class="m3-icon" aria-hidden="true"><use href="#i-net"/></svg></span><span class="m3-navigation-bar__label">Network</span></button></li>
+        <li class="m3-navigation-bar__entry"><button type="button" class="m3-navigation-bar__item" data-value="keys"><span class="m3-navigation-bar__icon-wrap"><svg class="m3-icon" aria-hidden="true"><use href="#i-key"/></svg><span id="mob-badge-keys" class="m3-navigation-bar__badge" aria-hidden="true" hidden>0</span></span><span class="m3-navigation-bar__label">Keys</span></button></li>
       </ul>
     </nav>
   </div>
 
-  <dialog id="connect-dialog" class="m3-dialog" closedby="any" aria-labelledby="connect-dialog-title">
-    <div class="m3-dialog__header">
-      <h2 id="connect-dialog-title" class="m3-dialog__title">Switch Host</h2>
+  <div id="session-row-menu" class="m3-menu m3-menu--grouped" role="menu" aria-label="Session actions" data-m3-menu-placement="bottom-end" hidden>
+    <div class="m3-menu__group" role="group" aria-label="Connect">
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="test" data-action="test"><span class="m3-menu__label">Test connection</span></button>
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="pair" data-action="pair"><span class="m3-menu__label">Pair Ed25519 key</span></button>
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="files" data-action="files"><span class="m3-menu__label">Browse SFTP files</span></button>
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="tunnel" data-action="tunnel"><span class="m3-menu__label">Create tunnel</span></button>
     </div>
-    <form id="connect-form" class="m3-dialog__content m3-stack">
-      <input type="hidden" name="mode" value="local" />
-      <div class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Connection mode" data-selection="single" data-mode-group="dialog">
-        <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
-        <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
-      </div>
+    <div class="m3-menu__group" role="group" aria-label="Manage">
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="edit" data-action="edit"><span class="m3-menu__label">Edit</span></button>
+      <button type="button" class="m3-menu__item" role="menuitem" data-value="duplicate" data-action="duplicate"><span class="m3-menu__label">Duplicate</span></button>
+    </div>
+    <div class="m3-menu__group" role="group" aria-label="Remove">
+      <button type="button" class="m3-menu__item term-danger-btn" role="menuitem" data-value="delete" data-action="delete"><span class="m3-menu__label">Delete</span></button>
+    </div>
+  </div>
 
-      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-        <div class="m3-text-field__container">
-          <div class="m3-text-field__field">
-            <input class="m3-text-field__input" id="dlg-endpoint" name="endpoint" type="text" value="ws://127.0.0.1:7681/ws" required placeholder=" " />
-            <label class="m3-text-field__label" for="dlg-endpoint">Terminal Bridge URL</label>
+  <dialog id="settings-dialog" class="m3-dialog m3-dialog--scrollable term-dialog-wide" closedby="any" aria-labelledby="settings-dialog-title">
+    <div class="m3-dialog__header"><h2 id="settings-dialog-title" class="m3-dialog__title">Settings</h2></div>
+    <div class="m3-dialog__content">
+      <div id="settings-tabs" class="m3-tabs m3-tabs--secondary m3-tabs--scrollable">
+        <div class="m3-tabs__tablist" role="tablist" aria-label="Settings categories">
+          <button type="button" id="tab-set-general" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-set-general" tabindex="0" data-value="general"><span class="m3-tabs__content">General</span></button>
+          <button type="button" id="tab-set-appearance" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-set-appearance" tabindex="-1" data-value="appearance"><span class="m3-tabs__content">Appearance</span></button>
+          <button type="button" id="tab-set-terminal" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-set-terminal" tabindex="-1" data-value="terminal"><span class="m3-tabs__content">Terminal</span></button>
+          <button type="button" id="tab-set-vault" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-set-vault" tabindex="-1" data-value="vault"><span class="m3-tabs__content">Vault</span></button>
+          <span class="m3-tabs__indicator" aria-hidden="true"></span>
+        </div>
+        <div class="m3-tabs__panels">
+          <div id="panel-set-general" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-set-general">
+            <div class="m3-stack m3-stack--tight">
+              <span id="set-mode-lbl" class="m3-label-large">Bridge mode</span>
+              <div id="set-mode-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-labelledby="set-mode-lbl" data-selection="single">
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
+              </div>
+            </div>
+            <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+              <input class="m3-text-field__input" id="set-endpoint" name="endpoint" value="ws://127.0.0.1:7681/ws" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="set-endpoint">Default bridge endpoint</label>
+            </div></div></div>
+            <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+              <input class="m3-text-field__input" id="set-default-user" name="defaultUser" autocomplete="username" placeholder=" " /><label class="m3-text-field__label" for="set-default-user">Default SSH username</label>
+            </div></div></div>
+            <div class="m3-switch" data-m3-switch>
+              <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="set-autoconnect" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+              <label class="m3-switch__label" for="set-autoconnect">Auto-connect on startup</label>
+            </div>
+            <div class="m3-switch" data-m3-switch>
+              <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="set-lan-ssh" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+              <label class="m3-switch__label" for="set-lan-ssh">Auto-route LAN IPs via SSH</label>
+            </div>
+          </div>
+          <div id="panel-set-appearance" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-set-appearance" hidden>
+            <section class="m3-theme-controller m3-theme-controller--flush" data-m3-theme-controller aria-label="Theme and motion settings"></section>
+            <div class="m3-stack m3-stack--tight">
+              <span id="set-ui-density-lbl" class="m3-label-large">Interface density</span>
+              <div id="set-ui-density" class="m3-button-group m3-button-group--connected" role="radiogroup" aria-labelledby="set-ui-density-lbl" data-selection="single">
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="comfortable">Comfortable</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="compact">Compact</button>
+              </div>
+            </div>
+            <div class="m3-stack m3-stack--tight">
+              <span id="set-table-density-lbl" class="m3-label-large">Table density</span>
+              <div id="set-table-density" class="m3-button-group m3-button-group--connected" role="radiogroup" aria-labelledby="set-table-density-lbl" data-selection="single">
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="comfortable">Default</button>
+                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="compact">Compact</button>
+              </div>
+            </div>
+          </div>
+          <div id="panel-set-terminal" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-set-terminal" hidden>
+            <div class="m3-slider" data-m3-slider data-discrete data-unit="px">
+              <div class="m3-slider__header"><label class="m3-slider__label" for="set-font-size">Font size</label><span id="set-font-out" class="m3-slider__output" aria-hidden="true">13px</span></div>
+              <div class="m3-slider__control">
+                <input class="m3-slider__native" id="set-font-size" name="fontSize" type="range" min="10" max="22" step="1" value="13" />
+                <div class="m3-slider__track-wrap" aria-hidden="true"><div class="m3-slider__track m3-slider__active"></div><div class="m3-slider__track m3-slider__inactive--end"></div><div class="m3-slider__thumb"><span class="m3-slider__handle"></span><span class="m3-slider__value-label">13px</span></div></div>
+              </div>
+            </div>
+            <div class="m3-switch" data-m3-switch>
+              <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="set-cursor-blink" checked aria-checked="true" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+              <label class="m3-switch__label" for="set-cursor-blink">Blink cursor</label>
+            </div>
+            <div class="m3-switch" data-m3-switch>
+              <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="set-syntax-default" checked aria-checked="true" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+              <label class="m3-switch__label" for="set-syntax-default">Syntax highlighting by default</label>
+            </div>
+            <div class="m3-row m3-row--form term-row-wrap">
+              <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="set-poll-ms" name="pollMs" type="number" min="1000" max="60000" step="250" value="3500" placeholder=" " /><label class="m3-text-field__label" for="set-poll-ms">Poll interval (ms)</label>
+              </div></div></div>
+              <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="set-scrollback" name="scrollback" type="number" min="100" max="50000" step="100" value="2000" placeholder=" " /><label class="m3-text-field__label" for="set-scrollback">Scrollback lines</label>
+              </div></div></div>
+            </div>
+            <div id="set-default-shell" class="m3-select m3-select--outlined" data-m3-select>
+              <input type="hidden" name="defaultShell" value="auto" />
+              <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="set-default-shell-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="set-default-shell-list" aria-labelledby="set-default-shell-lbl set-default-shell-val"><span class="m3-select__field"><span id="set-default-shell-val" class="m3-select__value">Auto-detect</span><span id="set-default-shell-lbl" class="m3-select__label">Default bridge shell</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+              <ul id="set-default-shell-list" class="m3-select__listbox" role="listbox" aria-labelledby="set-default-shell-lbl" hidden>
+                <li class="m3-select__option" role="option" data-value="auto" aria-selected="true"><span class="m3-select__option-text">Auto-detect</span></li>
+                <li class="m3-select__option" role="option" data-value="powershell" aria-selected="false"><span class="m3-select__option-text">PowerShell</span></li>
+                <li class="m3-select__option" role="option" data-value="cmd" aria-selected="false"><span class="m3-select__option-text">CMD</span></li>
+                <li class="m3-select__option" role="option" data-value="unix" aria-selected="false"><span class="m3-select__option-text">Unix (Bash / Zsh)</span></li>
+              </ul>
+            </div>
+          </div>
+          <div id="panel-set-vault" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-set-vault" hidden>
+            <div class="m3-row m3-row--tight"><span class="m3-title-small">Encrypted Vault</span><span id="vault-status-badge" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Not set up</span></div>
+            <p id="vault-desc" class="m3-body-medium term-muted">Encrypt saved sessions, keys, snippets, macros, and tunnels with a master passphrase.</p>
+            <form id="vault-form" class="m3-stack">
+              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
+                <div class="m3-text-field__container">
+                  <div class="m3-text-field__field"><input class="m3-text-field__input" id="vault-password" name="password" type="password" autocomplete="off" aria-describedby="vault-pw-error" placeholder=" " /><label class="m3-text-field__label" for="vault-password">Master passphrase</label></div>
+                  <button type="button" id="vault-pw-toggle" class="m3-text-field__trailing" aria-label="Show passphrase" aria-pressed="false"><svg class="m3-icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+                </div>
+                <div class="m3-text-field__supporting"><span id="vault-pw-error" class="m3-text-field__error-text" role="alert"></span></div>
+              </div>
+              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="vault-idle-min" name="idleMinutes" type="number" min="0" max="240" value="15" placeholder=" " /><label class="m3-text-field__label" for="vault-idle-min">Auto-lock idle (minutes, 0 = off)</label>
+              </div></div></div>
+              <div class="m3-row m3-row--tight term-row-wrap">
+                <button type="submit" id="vault-submit-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Enable Vault</span></button>
+                <button type="button" id="vault-lock-btn" class="m3-button m3-button--outlined" hidden><span class="m3-button__label">Lock Vault</span></button>
+              </div>
+            </form>
+            <hr class="m3-divider" />
+            <div class="m3-row m3-row--tight term-row-wrap">
+              <button type="button" id="vault-export-btn" class="m3-button m3-button--tonal"><span class="m3-button__label">Export Backup</span></button>
+              <button type="button" id="vault-import-btn" class="m3-button m3-button--outlined"><span class="m3-button__label">Import Backup</span></button>
+              <input type="file" id="vault-import-input" accept=".json,application/json" hidden />
+            </div>
+            <p id="vault-import-note" class="m3-body-small term-warn-text" hidden></p>
+            <div class="m3-row m3-row--start"><button type="button" id="vault-import-cancel-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Cancel Import</span></button></div>
           </div>
         </div>
       </div>
+    </div>
+    <div class="m3-dialog__actions"><button type="button" class="m3-dialog__action" data-m3-dialog-close>Close</button></div>
+  </dialog>
 
-      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-        <div class="m3-text-field__container">
-          <div class="m3-text-field__field">
-            <input class="m3-text-field__input" id="dlg-secret" name="secret" type="password" placeholder=" " />
-            <label class="m3-text-field__label" for="dlg-secret">Credential user:pass (optional)</label>
+  <dialog id="session-dialog" class="m3-dialog m3-dialog--scrollable term-dialog-wide" closedby="any" aria-labelledby="session-dialog-title">
+    <div class="m3-dialog__header"><h2 id="session-dialog-title" class="m3-dialog__title">New Session</h2></div>
+    <form id="session-form" class="m3-dialog__content m3-stack">
+      <div id="sess-proto-select" class="m3-select m3-select--outlined" data-m3-select>
+        <input type="hidden" name="protocol" value="ssh" />
+        <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="sess-proto-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="sess-proto-select-list" aria-labelledby="sess-proto-select-lbl sess-proto-select-val"><span class="m3-select__field"><span id="sess-proto-select-val" class="m3-select__value">SSH</span><span id="sess-proto-select-lbl" class="m3-select__label">Protocol</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+        <ul id="sess-proto-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="sess-proto-select-lbl" hidden>
+          <li class="m3-select__option" role="option" data-value="ssh" aria-selected="true"><span class="m3-select__option-text">SSH</span></li>
+          <li class="m3-select__option" role="option" data-value="wsl" aria-selected="false"><span class="m3-select__option-text">WSL</span></li>
+          <li class="m3-select__option" role="option" data-value="local" aria-selected="false"><span class="m3-select__option-text">Local</span></li>
+          <li class="m3-select__option" role="option" data-value="rdp" aria-selected="false"><span class="m3-select__option-text">RDP</span></li>
+          <li class="m3-select__option" role="option" data-value="vnc" aria-selected="false"><span class="m3-select__option-text">VNC</span></li>
+          <li class="m3-select__option" role="option" data-value="serial" aria-selected="false"><span class="m3-select__option-text">Serial</span></li>
+        </ul>
+      </div>
+      <div class="m3-row m3-row--form term-row-wrap">
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-name" name="name" required placeholder=" " /><label class="m3-text-field__label" for="sess-name">Session name</label>
+        </div></div></div>
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-folder" name="folder" list="sess-folder-list" placeholder=" " /><label class="m3-text-field__label" for="sess-folder">Folder</label>
+        </div></div></div>
+        <datalist id="sess-folder-list"></datalist>
+      </div>
+      <div id="sess-ssh-fields" class="m3-stack">
+        <div class="m3-row m3-row--form term-row-wrap">
+          <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+            <input class="m3-text-field__input" id="sess-host" name="host" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="sess-host">Host or IP</label>
+          </div></div></div>
+          <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+            <input class="m3-text-field__input" id="sess-user" name="user" autocomplete="username" placeholder=" " /><label class="m3-text-field__label" for="sess-user">Username</label>
+          </div></div></div>
+        </div>
+        <div id="aws-os-chips" class="m3-chip-group" role="group" aria-label="Preset SSH usernames">
+          <button type="button" class="m3-chip m3-chip--assist m3-state-layer" data-m3-ripple data-user="ubuntu" data-value="ubuntu"><span class="m3-chip__label">VM</span></button>
+          <button type="button" class="m3-chip m3-chip--assist m3-state-layer" data-m3-ripple data-user="ubuntu" data-value="ubuntu"><span class="m3-chip__label">AWS Ubuntu</span></button>
+          <button type="button" class="m3-chip m3-chip--assist m3-state-layer" data-m3-ripple data-user="ec2-user" data-value="ec2-user"><span class="m3-chip__label">Amazon Linux</span></button>
+          <button type="button" class="m3-chip m3-chip--assist m3-state-layer" data-m3-ripple data-user="admin" data-value="admin"><span class="m3-chip__label">Debian</span></button>
+          <button type="button" class="m3-chip m3-chip--assist m3-state-layer" data-m3-ripple data-user="root" data-value="root"><span class="m3-chip__label">Root</span></button>
+        </div>
+        <div id="sess-key-select" class="m3-select m3-select--outlined" data-m3-select>
+          <input type="hidden" name="keyId" value="agent" />
+          <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="sess-key-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="sess-key-select-list" aria-labelledby="sess-key-select-lbl sess-key-select-val"><span class="m3-select__field"><span id="sess-key-select-val" class="m3-select__value">SSH Agent / Default</span><span id="sess-key-select-lbl" class="m3-select__label">Authentication / Key</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+          <ul id="sess-key-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="sess-key-select-lbl" hidden>
+            <li class="m3-select__option" role="option" data-value="agent" aria-selected="true"><span class="m3-select__option-text">SSH Agent / Default</span></li>
+            <li class="m3-select__option" role="option" data-value="password" aria-selected="false"><span class="m3-select__option-text">Password</span></li>
+            <li class="m3-select__option" role="option" data-value="upload" aria-selected="false"><span class="m3-select__option-text">Upload or Paste Key&hellip;</span></li>
+          </ul>
+        </div>
+        <div id="sess-inline-key-box" class="m3-stack m3-stack--tight" hidden>
+          <div class="term-drop-row m3-focus-ring--within">
+            <button type="button" id="sess-key-drop-btn" class="term-drop-btn m3-state-layer"><svg class="m3-icon" aria-hidden="true"><use href="#i-up"/></svg><span id="sess-key-drop-label">Drop private key or browse</span></button>
+            <button type="button" id="sess-key-clear-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Clear</span></button>
           </div>
+          <input id="sess-key-file-input" type="file" hidden />
+          <div class="m3-row m3-row--start"><button type="button" id="sess-key-paste-toggle" class="m3-button m3-button--text m3-button--xs" aria-expanded="false"><span class="m3-button__label">Paste key text instead</span></button></div>
+          <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+            <textarea class="m3-text-field__input" id="sess-key-paste" name="keyPaste" rows="5" spellcheck="false" placeholder=" " hidden></textarea><label class="m3-text-field__label" for="sess-key-paste">Private key contents</label>
+          </div></div></div>
+          <p id="sess-key-meta" class="m3-body-small term-muted"></p>
+          <div id="sess-key-pass-wrap" class="m3-stack m3-stack--tight" hidden>
+            <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+              <input class="m3-text-field__input" id="sess-key-pass" name="keyPassphrase" type="password" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="sess-key-pass">Key passphrase</label>
+            </div></div></div>
+            <div class="m3-switch" data-m3-switch>
+              <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="sess-key-keep-pass" checked aria-checked="true" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+              <label class="m3-switch__label" for="sess-key-keep-pass">Keep passphrase on converted key</label>
+            </div>
+          </div>
+          <p id="sess-key-offline-note" class="m3-body-small term-warn-text" hidden>Connect the bridge to save an uploaded or pasted key.</p>
+        </div>
+        <div class="m3-accordion" data-m3-accordion="single">
+          <details class="m3-accordion__item">
+            <summary class="m3-accordion__trigger m3-state-layer">
+              <span class="m3-accordion__trigger-text"><span class="m3-accordion__title">Advanced</span></span>
+              <svg class="m3-icon m3-accordion__chevron" aria-hidden="true"><use href="#i-chev"/></svg>
+            </summary>
+            <div class="m3-accordion__content m3-stack">
+              <div class="m3-row m3-row--form term-row-wrap">
+                <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                  <input class="m3-text-field__input" id="sess-port" name="port" type="number" min="1" max="65535" value="22" placeholder=" " /><label class="m3-text-field__label" for="sess-port">Port</label>
+                </div></div></div>
+                <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                  <input class="m3-text-field__input" id="sess-jump" name="jumpHost" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="sess-jump">Jump host (ProxyJump)</label>
+                </div></div></div>
+              </div>
+              <div class="term-drop-row m3-focus-ring--within">
+                <button type="button" id="sess-cert-drop-btn" class="term-drop-btn m3-state-layer"><svg class="m3-icon" aria-hidden="true"><use href="#i-up"/></svg><span id="sess-cert-label">Optional SSH certificate (-cert.pub)</span></button>
+                <button type="button" id="sess-cert-clear-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Clear</span></button>
+              </div>
+              <input id="sess-cert-input" type="file" hidden />
+              <div class="m3-switch" data-m3-switch>
+                <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="sess-forward-agent" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+                <label class="m3-switch__label" for="sess-forward-agent">Forward SSH agent</label>
+              </div>
+              <div class="m3-switch" data-m3-switch>
+                <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="sess-legacy-rsa" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+                <label class="m3-switch__label" for="sess-legacy-rsa">Allow legacy RSA (ssh-rsa)</label>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div id="sess-wsl-fields" class="m3-stack" hidden>
+        <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-distro" name="distro" placeholder=" " /><label class="m3-text-field__label" for="sess-distro">WSL distribution</label>
+        </div></div></div>
+      </div>
+      <div id="sess-local-fields" class="m3-stack" hidden>
+        <div id="sess-shell-select" class="m3-select m3-select--outlined" data-m3-select>
+          <input type="hidden" name="shell" value="auto" />
+          <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="sess-shell-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="sess-shell-select-list" aria-labelledby="sess-shell-select-lbl sess-shell-select-val"><span class="m3-select__field"><span id="sess-shell-select-val" class="m3-select__value">System default</span><span id="sess-shell-select-lbl" class="m3-select__label">Shell</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+          <ul id="sess-shell-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="sess-shell-select-lbl" hidden>
+            <li class="m3-select__option" role="option" data-value="auto" aria-selected="true"><span class="m3-select__option-text">System default</span></li>
+            <li class="m3-select__option" role="option" data-value="powershell" aria-selected="false"><span class="m3-select__option-text">PowerShell</span></li>
+            <li class="m3-select__option" role="option" data-value="cmd" aria-selected="false"><span class="m3-select__option-text">CMD</span></li>
+            <li class="m3-select__option" role="option" data-value="bash" aria-selected="false"><span class="m3-select__option-text">Bash</span></li>
+            <li class="m3-select__option" role="option" data-value="zsh" aria-selected="false"><span class="m3-select__option-text">Zsh</span></li>
+          </ul>
+        </div>
+      </div>
+      <div id="sess-net-fields" class="m3-row m3-row--form term-row-wrap" hidden>
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-net-host" name="netHost" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="sess-net-host">Host or IP</label>
+        </div></div></div>
+        <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-net-port" name="netPort" type="number" min="1" max="65535" placeholder=" " /><label class="m3-text-field__label" for="sess-net-port">Port</label>
+        </div></div></div>
+      </div>
+      <div id="sess-serial-fields" class="m3-row m3-row--form term-row-wrap" hidden>
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="sess-serial-port" name="serialPort" placeholder=" " /><label class="m3-text-field__label" for="sess-serial-port">Serial port</label>
+        </div></div></div>
+        <div id="sess-baud-select" class="m3-select m3-select--outlined term-grow" data-m3-select>
+          <input type="hidden" name="baud" value="115200" />
+          <div class="m3-select__control"><button class="m3-select__trigger" type="button" id="sess-baud-select-trig" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="sess-baud-select-list" aria-labelledby="sess-baud-select-lbl sess-baud-select-val"><span class="m3-select__field"><span id="sess-baud-select-val" class="m3-select__value">115200</span><span id="sess-baud-select-lbl" class="m3-select__label">Baud rate</span></span><span class="m3-select__arrow" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-chev"/></svg></span></button></div>
+          <ul id="sess-baud-select-list" class="m3-select__listbox" role="listbox" aria-labelledby="sess-baud-select-lbl" hidden>
+            <li class="m3-select__option" role="option" data-value="9600" aria-selected="false"><span class="m3-select__option-text">9600</span></li>
+            <li class="m3-select__option" role="option" data-value="19200" aria-selected="false"><span class="m3-select__option-text">19200</span></li>
+            <li class="m3-select__option" role="option" data-value="38400" aria-selected="false"><span class="m3-select__option-text">38400</span></li>
+            <li class="m3-select__option" role="option" data-value="57600" aria-selected="false"><span class="m3-select__option-text">57600</span></li>
+            <li class="m3-select__option" role="option" data-value="115200" aria-selected="true"><span class="m3-select__option-text">115200</span></li>
+            <li class="m3-select__option" role="option" data-value="230400" aria-selected="false"><span class="m3-select__option-text">230400</span></li>
+            <li class="m3-select__option" role="option" data-value="460800" aria-selected="false"><span class="m3-select__option-text">460800</span></li>
+            <li class="m3-select__option" role="option" data-value="921600" aria-selected="false"><span class="m3-select__option-text">921600</span></li>
+          </ul>
         </div>
       </div>
     </form>
     <div class="m3-dialog__actions">
       <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Cancel</button>
-      <button type="submit" form="connect-form" class="m3-dialog__action m3-dialog__action--filled">Connect</button>
+      <button type="submit" form="session-form" id="sess-save-btn" class="m3-dialog__action m3-dialog__action--filled">Save Session</button>
     </div>
   </dialog>
 
-  <dialog id="preview-dialog" class="m3-dialog m3-dialog--fullscreen" closedby="any" aria-labelledby="preview-dialog-title">
-    <div class="m3-dialog__topbar">
-      <button type="button" class="m3-dialog__close m3-state-layer" data-m3-dialog-close aria-label="Close localhost preview">
-        <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-      </button>
-      <h2 id="preview-dialog-title" class="m3-dialog__title">Localhost Preview</h2>
-      <div class="term-session-bar__group">
-        <button type="button" id="preview-tab-btn" class="m3-button m3-button--outlined">
-          <span class="m3-button__label">Open Tab</span>
-        </button>
-        <button type="button" id="preview-go-btn" class="m3-button m3-button--filled">
-          <span class="m3-button__label">Load</span>
-        </button>
-      </div>
-    </div>
-    <div class="m3-dialog__content term-preview-body">
-      <div class="m3-row m3-row--form">
-        <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-          <div class="m3-text-field__container">
-            <div class="m3-text-field__field">
-              <input class="m3-text-field__input" id="preview-url" type="url" value="http://127.0.0.1:3000/" placeholder=" " />
-              <label class="m3-text-field__label" for="preview-url">Localhost or Tunnel URL</label>
+  <dialog id="key-import-dialog" class="m3-dialog m3-dialog--scrollable" closedby="any" aria-labelledby="key-import-dialog-title">
+    <div class="m3-dialog__header"><h2 id="key-import-dialog-title" class="m3-dialog__title">Add SSH Key</h2></div>
+    <div class="m3-dialog__content">
+      <div id="key-import-tabs" class="m3-tabs m3-tabs--secondary">
+        <div class="m3-tabs__tablist" role="tablist" aria-label="SSH key source">
+          <button type="button" id="tab-key-import" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-key-import" tabindex="0" data-value="import"><span class="m3-tabs__content">Import / Paste</span></button>
+          <button type="button" id="tab-key-generate" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-key-generate" tabindex="-1" data-value="generate"><span class="m3-tabs__content">Generate</span></button>
+          <span class="m3-tabs__indicator" aria-hidden="true"></span>
+        </div>
+        <div class="m3-tabs__panels">
+          <div id="panel-key-import" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-key-import">
+            <div class="term-drop-row m3-focus-ring--within">
+              <button type="button" id="key-dlg-drop-btn" class="term-drop-btn m3-state-layer"><svg class="m3-icon" aria-hidden="true"><use href="#i-up"/></svg><span id="key-dlg-drop-label">Drop private key or browse</span></button>
+              <button type="button" id="key-dlg-clear-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Clear</span></button>
             </div>
-          </div>
-        </div>
-      </div>
-      <div id="preview-vm-bar" class="m3-row m3-row--tight">
-        <select id="preview-vm-select" class="term-select" aria-label="VM or SSH server to forward from"></select>
-        <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-          <div class="m3-text-field__container">
-            <div class="m3-text-field__field">
-              <input class="m3-text-field__input" id="preview-vm-port" type="number" value="3000" min="1" max="65535" placeholder=" " />
-              <label class="m3-text-field__label" for="preview-vm-port">VM Port</label>
+            <input id="key-dlg-file-input" type="file" hidden />
+            <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+              <textarea class="m3-text-field__input" id="key-dlg-paste" name="keyPaste" rows="6" spellcheck="false" placeholder=" "></textarea><label class="m3-text-field__label" for="key-dlg-paste">Paste private key</label>
+            </div></div></div>
+            <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+              <input class="m3-text-field__input" id="key-dlg-label" name="label" placeholder=" " /><label class="m3-text-field__label" for="key-dlg-label">Key label</label>
+            </div></div></div>
+            <p id="key-dlg-meta" class="m3-body-small term-muted"></p>
+            <div id="key-dlg-pass-wrap" class="m3-stack m3-stack--tight" hidden>
+              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="key-dlg-pass" name="passphrase" type="password" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="key-dlg-pass">Key passphrase</label>
+              </div></div></div>
+              <div class="m3-switch" data-m3-switch>
+                <span class="m3-switch__control"><input class="m3-switch__input" type="checkbox" role="switch" id="key-dlg-keep-pass" checked aria-checked="true" /><span class="m3-switch__track" aria-hidden="true"><span class="m3-switch__thumb-anchor"><span class="m3-switch__halo"></span><span class="m3-switch__thumb"></span></span></span></span>
+                <label class="m3-switch__label" for="key-dlg-keep-pass">Keep passphrase on converted key</label>
+              </div>
             </div>
+            <div class="m3-row m3-row--end"><button type="button" id="key-dlg-save-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Save Key</span></button></div>
           </div>
-        </div>
-        <button type="button" id="preview-forward-btn" class="m3-button m3-button--tonal">
-          <span class="m3-button__label">Forward &amp; Load</span>
-        </button>
-      </div>
-      <iframe id="preview-frame" class="term-preview-frame" title="Localhost preview"></iframe>
-    </div>
-  </dialog>
-
-  <div id="sessions-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="sessions-sheet-title" hidden>
-    <div class="m3-sheet__scrim" aria-hidden="true"></div>
-    <div class="m3-sheet__panel">
-      <div class="m3-sheet__header">
-        <h2 id="sessions-sheet-title" class="m3-sheet__title">Sessions Tree</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close sessions" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      </div>
-      <div class="m3-sheet__body m3-stack">
-        <div class="m3-row m3-row--between">
-          <span id="vault-pill" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Vault: Off</span>
-          <div class="term-session-bar__group">
-            <button type="button" id="find-vms-btn" class="m3-button m3-button--tonal m3-button--xs">
-              <span class="m3-button__label">Find VMs</span>
-            </button>
-            <button type="button" class="m3-button m3-button--outlined m3-button--xs" data-m3-dialog-open="#vault-dialog">
-              <span class="m3-button__label">Vault</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="discovered-vms-wrap" class="m3-stack m3-stack--tight" hidden>
-          <span class="m3-label-medium term-folder-title">Detected Local VMs</span>
-          <ul id="discovered-vms-list" class="m3-list m3-list--segmented" role="list" aria-label="Detected local VMs"></ul>
-        </div>
-
-        <div id="doctor-banner" class="term-doctor" role="status" hidden>
-          <div class="m3-row m3-row--between">
-            <span id="doctor-badge" class="m3-badge m3-badge--text m3-badge--tonal">CHECK</span>
-            <button type="button" id="doctor-close-btn" class="m3-icon-button m3-icon-button--standard m3-icon-button--xs" aria-label="Dismiss diagnosis">×</button>
-          </div>
-          <p id="doctor-msg" class="m3-body-small"></p>
-          <div id="doctor-cmd-wrap" class="term-snippet" hidden>
-            <code id="doctor-cmd" class="term-code"></code>
-            <button type="button" class="m3-button m3-button--text m3-button--xs" data-copy-target="#doctor-cmd">
-              <span class="m3-button__label">Copy</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="sessions-tree" class="m3-stack m3-stack--tight"></div>
-
-        <div class="m3-accordion" data-m3-accordion="single">
-          <details class="m3-accordion__item">
-            <summary class="m3-accordion__trigger m3-state-layer">
-              <span class="m3-accordion__trigger-text"><span class="m3-accordion__title">+ Add Cloud / Session</span></span>
-              <svg class="m3-icon m3-accordion__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
-            </summary>
-            <form id="session-form" class="m3-accordion__content m3-stack m3-stack--tight">
-              <input type="hidden" name="protocol" value="ssh" />
-              <div id="session-proto-group" class="m3-button-group m3-button-group--connected m3-button-group--wrap" role="radiogroup" aria-label="Session protocol" data-selection="single">
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ssh">SSH / AWS</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="wsl">WSL</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="rdp">RDP</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="vnc">VNC</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="serial">Serial</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="local">Local</button>
-              </div>
-
-              <div id="sess-ssh-fields" class="m3-stack m3-stack--tight">
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="sess-host" name="host" type="text" placeholder=" " />
-                      <label class="m3-text-field__label" id="sess-host-label" for="sess-host">Paste AWS "ssh -i ..." or Host / IP</label>
-                    </div>
-                  </div>
-                </div>
-
-                <div id="sess-cloud-only" class="m3-stack m3-stack--tight">
-                  <div id="aws-os-chips" class="term-chip-row" role="group" aria-label="Cloud OS username presets">
-                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ubuntu" data-vm-preset="1"><span class="m3-chip__label">Ubuntu VM</span></button>
-                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ubuntu"><span class="m3-chip__label">AWS Ubuntu</span></button>
-                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="ec2-user"><span class="m3-chip__label">Amazon Linux</span></button>
-                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="admin"><span class="m3-chip__label">Debian</span></button>
-                    <button type="button" class="m3-chip m3-chip--assist" data-os-user="root"><span class="m3-chip__label">Root</span></button>
-                  </div>
-
-                  <div id="pem-dropzone" class="term-pem-drop" tabindex="0" role="button" aria-label="Drop or select .pem private key">
-                    <span id="pem-drop-label" class="m3-body-small">Drop <code>.pem</code> key here or click to pick (auto-locks permissions)</span>
-                    <button type="button" id="pem-clear-btn" class="m3-button m3-button--text m3-button--xs" hidden>
-                      <span class="m3-button__label">Clear</span>
-                    </button>
-                  </div>
-                  <input id="pem-file-input" type="file" accept=".pem,.key,.ppk,text/plain" hidden />
+          <div id="panel-key-generate" class="m3-tabs__panel" role="tabpanel" aria-labelledby="tab-key-generate" hidden>
+            <form id="key-gen-form" class="m3-stack">
+              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="key-gen-label" name="label" required placeholder=" " /><label class="m3-text-field__label" for="key-gen-label">Key label</label>
+              </div></div></div>
+              <div class="m3-stack m3-stack--tight">
+                <span id="key-gen-type-lbl" class="m3-label-large">Key type</span>
+                <div id="key-gen-type-group" class="m3-button-group m3-button-group--connected" role="radiogroup" aria-labelledby="key-gen-type-lbl" data-selection="single">
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ed25519">Ed25519</button>
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="rsa">RSA</button>
+                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="ecdsa">ECDSA</button>
                 </div>
               </div>
-
-              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                <div class="m3-text-field__container">
-                  <div class="m3-text-field__field">
-                    <input class="m3-text-field__input" id="sess-name" name="name" type="text" required placeholder=" " />
-                    <label class="m3-text-field__label" for="sess-name">Session Name (e.g. AWS Prod)</label>
-                  </div>
-                </div>
-              </div>
-
-              <details id="sess-advanced" class="term-advanced">
-                <summary class="m3-label-medium term-muted">+ Advanced (User, Port, Folder, Jump Host)</summary>
-                <div class="m3-stack m3-stack--tight term-advanced__body">
-                  <div class="m3-row m3-row--tight">
-                    <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-                      <div class="m3-text-field__container">
-                        <div class="m3-text-field__field">
-                          <input class="m3-text-field__input" id="sess-user" name="user" type="text" placeholder=" " />
-                          <label class="m3-text-field__label" for="sess-user">Username</label>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-                      <div class="m3-text-field__container">
-                        <div class="m3-text-field__field">
-                          <input class="m3-text-field__input" id="sess-port" name="port" type="number" value="22" placeholder=" " />
-                          <label class="m3-text-field__label" id="sess-port-label" for="sess-port">Port</label>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                    <div class="m3-text-field__container">
-                      <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="sess-folder" name="folder" type="text" value="Cloud & Servers" required placeholder=" " />
-                        <label class="m3-text-field__label" for="sess-folder">Folder</label>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                    <div class="m3-text-field__container">
-                      <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="sess-jump" name="jump" type="text" placeholder=" " />
-                        <label class="m3-text-field__label" for="sess-jump">Jump Host user@bastion (optional)</label>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </details>
-
-              <button type="submit" id="sess-save-btn" class="m3-button m3-button--filled term-full-btn">
-                <span class="m3-button__label">Save &amp; Configure</span>
-              </button>
+              <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                <input class="m3-text-field__input" id="key-gen-comment" name="comment" placeholder=" " /><label class="m3-text-field__label" for="key-gen-comment">Comment (optional)</label>
+              </div></div></div>
+              <div class="m3-row m3-row--end"><button type="submit" id="key-gen-submit-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Generate Key</span></button></div>
             </form>
-          </details>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="files-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="files-sheet-title" hidden>
-    <div class="m3-sheet__scrim" aria-hidden="true"></div>
-    <div class="m3-sheet__panel">
-      <div class="m3-sheet__header">
-        <h2 id="files-sheet-title" class="m3-sheet__title">Host Files</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close files" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      </div>
-      <div id="files-dropzone" class="m3-sheet__body m3-stack">
-        <div id="files-mode-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="File browser target" data-selection="single">
-          <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Local Host</button>
-          <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="sftp">Remote SFTP</button>
-        </div>
-
-        <div id="sftp-target-box" class="m3-row m3-row--tight" hidden>
-          <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-            <div class="m3-text-field__container">
-              <div class="m3-text-field__field">
-                <input class="m3-text-field__input" id="sftp-target" type="text" placeholder=" " />
-                <label class="m3-text-field__label" for="sftp-target">SSH user@host</label>
-              </div>
-            </div>
-          </div>
-          <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-            <div class="m3-text-field__container">
-              <div class="m3-text-field__field">
-                <input class="m3-text-field__input" id="sftp-port" type="number" value="22" min="1" max="65535" placeholder=" " />
-                <label class="m3-text-field__label" for="sftp-port">Port</label>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="m3-row m3-row--tight">
-          <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-            <div class="m3-text-field__container">
-              <div class="m3-text-field__field">
-                <input class="m3-text-field__input" id="cwd-input" type="text" placeholder=" " />
-                <label class="m3-text-field__label" for="cwd-input">Directory (auto-follows cd)</label>
-              </div>
-            </div>
-          </div>
-          <button type="button" id="refresh-fs-btn" class="m3-button m3-button--tonal">
-            <span class="m3-button__label">Go</span>
-          </button>
-        </div>
-
-        <p class="m3-body-small term-muted">Drop any file (&le; 512 KB) here to upload, or click a file to edit inline.</p>
-        <ul id="file-list" class="m3-list m3-list--segmented" role="list" aria-label="Host directory"></ul>
-
-        <div id="editor-box" class="m3-stack m3-stack--tight" hidden>
-          <div class="m3-row m3-row--between">
-            <span id="editor-path" class="m3-title-small"></span>
-            <button type="button" id="save-file-btn" class="m3-button m3-button--filled">
-              <span class="m3-button__label">Save</span>
-            </button>
-          </div>
-          <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field>
-            <div class="m3-text-field__container">
-              <div class="m3-text-field__field">
-                <textarea class="m3-text-field__input term-editor" id="editor-area" rows="10" spellcheck="false" placeholder=" "></textarea>
-                <label class="m3-text-field__label" for="editor-area">File contents</label>
-              </div>
-            </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+    <div class="m3-dialog__actions"><button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Close</button></div>
+  </dialog>
 
-  <div id="tunnels-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="tunnels-sheet-title" hidden>
+  <dialog id="hostkey-dialog" class="m3-dialog" closedby="closerequest" aria-labelledby="hostkey-dialog-title" aria-describedby="hostkey-desc">
+    <div class="m3-dialog__header">
+      <div id="hostkey-icon" class="m3-dialog__icon" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-shield"/></svg></div>
+      <h2 id="hostkey-dialog-title" class="m3-dialog__title">Verify Host Key</h2>
+    </div>
+    <div class="m3-dialog__content m3-stack m3-stack--tight">
+      <p id="hostkey-desc" class="m3-body-medium"></p>
+      <pre id="hostkey-fp" class="term-code"></pre>
+    </div>
+    <div class="m3-dialog__actions">
+      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel" autofocus>Cancel</button>
+      <button type="button" id="hostkey-trust-btn" class="m3-dialog__action m3-dialog__action--filled">Trust &amp; Continue</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="m3-dialog" closedby="any" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-msg">
+    <div class="m3-dialog__header"><h2 id="confirm-dialog-title" class="m3-dialog__title">Confirm</h2></div>
+    <div class="m3-dialog__content"><p id="confirm-dialog-msg" class="m3-body-medium"></p></div>
+    <div class="m3-dialog__actions">
+      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel" autofocus>Cancel</button>
+      <button type="button" id="confirm-ok-btn" class="m3-dialog__action m3-dialog__action--filled">Confirm</button>
+    </div>
+  </dialog>
+
+  <dialog id="setup-dialog" class="m3-dialog m3-dialog--scrollable term-dialog-wide" closedby="any" aria-labelledby="setup-dialog-title">
+    <div class="m3-dialog__header"><h2 id="setup-dialog-title" class="m3-dialog__title">Bridge Setup &amp; Token</h2></div>
+    <div class="m3-dialog__content m3-stack">
+      <div class="m3-stack m3-stack--tight">
+        <div class="m3-row m3-row--tight term-row-wrap">
+          <button type="button" id="setup-gen-token-btn" class="m3-button m3-button--tonal"><span class="m3-button__label">Generate Token</span></button>
+          <button type="button" id="setup-apply-token-btn" class="m3-button m3-button--outlined" disabled><span class="m3-button__label">Apply to Quick Connect</span></button>
+        </div>
+        <div class="term-snippet"><code id="setup-token-display" class="term-code">Not generated</code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="setup-token-display" aria-label="Copy token"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      </div>
+      <div id="setup-tabs" class="m3-tabs m3-tabs--secondary m3-tabs--scrollable">
+        <div class="m3-tabs__tablist" role="tablist" aria-label="Setup operating system">
+          <button type="button" id="tab-setup-win" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-setup-win" tabindex="0" data-value="win"><span class="m3-tabs__content">Windows</span></button>
+          <button type="button" id="tab-setup-mac" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-setup-mac" tabindex="-1" data-value="mac"><span class="m3-tabs__content">macOS</span></button>
+          <button type="button" id="tab-setup-lin" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-setup-lin" tabindex="-1" data-value="lin"><span class="m3-tabs__content">Linux</span></button>
+          <button type="button" id="tab-setup-rem" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-setup-rem" tabindex="-1" data-value="rem"><span class="m3-tabs__content">Remote</span></button>
+          <span class="m3-tabs__indicator" aria-hidden="true"></span>
+        </div>
+        <div class="m3-tabs__panels">
+          <div id="panel-setup-win" class="m3-tabs__panel m3-stack m3-stack--tight" role="tabpanel" aria-labelledby="tab-setup-win">
+            <div class="term-snippet"><code id="cmd-win-dl" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-win-dl" aria-label="Copy Windows download"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+            <div class="term-snippet"><code id="cmd-win-run" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-win-run" aria-label="Copy Windows run"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          </div>
+          <div id="panel-setup-mac" class="m3-tabs__panel m3-stack m3-stack--tight" role="tabpanel" aria-labelledby="tab-setup-mac" hidden>
+            <div class="term-snippet"><code id="cmd-mac-dl" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-mac-dl" aria-label="Copy macOS download"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+            <div class="term-snippet"><code id="cmd-mac-run" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-mac-run" aria-label="Copy macOS run"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          </div>
+          <div id="panel-setup-lin" class="m3-tabs__panel m3-stack m3-stack--tight" role="tabpanel" aria-labelledby="tab-setup-lin" hidden>
+            <div class="term-snippet"><code id="cmd-lin-dl" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-lin-dl" aria-label="Copy Linux download"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+            <div class="term-snippet"><code id="cmd-lin-run" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-lin-run" aria-label="Copy Linux run"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          </div>
+          <div id="panel-setup-rem" class="m3-tabs__panel m3-stack m3-stack--tight" role="tabpanel" aria-labelledby="tab-setup-rem" hidden>
+            <div class="term-snippet"><code id="cmd-rem-dl" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-rem-dl" aria-label="Copy remote download"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+            <div class="term-snippet"><code id="cmd-rem-run" class="term-code"></code><button type="button" class="m3-icon-button m3-icon-button--standard" data-copy-target="cmd-rem-run" aria-label="Copy remote run"><svg class="m3-icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="m3-dialog__actions"><button type="button" class="m3-dialog__action" data-m3-dialog-close>Close</button></div>
+  </dialog>
+
+  <dialog id="vnc-dialog" class="m3-dialog m3-dialog--fullscreen" closedby="any" aria-labelledby="vnc-dialog-title">
+    <div class="m3-dialog__topbar">
+      <button type="button" class="m3-dialog__close m3-state-layer" data-m3-dialog-close aria-label="Close VNC viewer"><svg class="m3-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <h2 id="vnc-dialog-title" class="m3-dialog__title">VNC Viewer</h2>
+      <button type="button" id="vnc-cad-btn" class="m3-dialog__action">Ctrl+Alt+Del</button>
+    </div>
+    <div class="m3-dialog__content m3-stack term-vnc-content">
+      <div class="m3-row m3-row--form term-row-wrap">
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="vnc-url" name="vncUrl" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="vnc-url">WebSocket VNC URL</label>
+        </div></div></div>
+        <div class="m3-text-field m3-text-field--outlined term-grow" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+          <input class="m3-text-field__input" id="vnc-pass" name="vncPass" type="password" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="vnc-pass">Password</label>
+        </div></div></div>
+        <button type="button" id="vnc-connect-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Connect</span></button>
+      </div>
+      <div id="vnc-screen" class="term-vnc-screen" tabindex="0" aria-label="VNC remote display"></div>
+    </div>
+  </dialog>
+
+  <div id="macros-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="macros-sheet-title" hidden>
     <div class="m3-sheet__scrim" aria-hidden="true"></div>
     <div class="m3-sheet__panel">
       <div class="m3-sheet__header">
-        <h2 id="tunnels-sheet-title" class="m3-sheet__title">SSH Tunnels</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close tunnels" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
+        <h2 id="macros-sheet-title" class="m3-sheet__title">Snippets &amp; Macros</h2>
+        <button type="button" class="m3-sheet__close" aria-label="Close snippets and macros" data-m3-sheet-close><svg class="m3-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <div class="m3-sheet__body m3-stack">
-        <p class="m3-body-small term-muted">Each active tunnel runs in its own background socket. Toggle off to kill immediately.</p>
-        <ul id="tunnel-list" class="m3-list m3-list--segmented" role="list" aria-label="Configured SSH tunnels"></ul>
-
-        <form id="tunnel-form" class="m3-stack m3-stack--tight">
-          <input type="hidden" name="type" value="L" />
-          <div id="tunnel-type-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Tunnel direction" data-selection="single">
-            <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="L">Local (-L)</button>
-            <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="R">Remote (-R)</button>
-            <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="D">SOCKS (-D)</button>
-          </div>
-          <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-            <div class="m3-text-field__container">
-              <div class="m3-text-field__field">
-                <input class="m3-text-field__input" id="tun-name" name="name" type="text" required placeholder=" " />
-                <label class="m3-text-field__label" for="tun-name">Label (e.g. Prod Postgres)</label>
-              </div>
-            </div>
-          </div>
-          <div class="m3-row m3-row--tight">
-            <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-              <div class="m3-text-field__container">
-                <div class="m3-text-field__field">
-                  <input class="m3-text-field__input" id="tun-ssh-host" name="sshHost" type="text" required placeholder=" " />
-                  <label class="m3-text-field__label" for="tun-ssh-host">SSH Server</label>
-                </div>
-              </div>
-            </div>
-            <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-              <div class="m3-text-field__container">
-                <div class="m3-text-field__field">
-                  <input class="m3-text-field__input" id="tun-ssh-user" name="sshUser" type="text" value="root" placeholder=" " />
-                  <label class="m3-text-field__label" for="tun-ssh-user">SSH User</label>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="m3-row m3-row--tight">
-            <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-              <div class="m3-text-field__container">
-                <div class="m3-text-field__field">
-                  <input class="m3-text-field__input" id="tun-lport" name="localPort" type="number" value="5432" required placeholder=" " />
-                  <label class="m3-text-field__label" for="tun-lport">Local Port</label>
-                </div>
-              </div>
-            </div>
-            <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-              <div class="m3-text-field__container">
-                <div class="m3-text-field__field">
-                  <input class="m3-text-field__input" id="tun-rhost" name="remoteHost" type="text" value="127.0.0.1" placeholder=" " />
-                  <label class="m3-text-field__label" for="tun-rhost">Target Host</label>
-                </div>
-              </div>
-            </div>
-            <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-              <div class="m3-text-field__container">
-                <div class="m3-text-field__field">
-                  <input class="m3-text-field__input" id="tun-rport" name="remotePort" type="number" value="5432" placeholder=" " />
-                  <label class="m3-text-field__label" for="tun-rport">Target Port</label>
-                </div>
-              </div>
-            </div>
-          </div>
-          <button type="submit" class="m3-button m3-button--tonal term-full-btn">
-            <span class="m3-button__label">Add Tunnel</span>
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <div id="selftest-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="selftest-sheet-title" hidden>
-    <div class="m3-sheet__scrim" aria-hidden="true"></div>
-    <div class="m3-sheet__panel">
-      <div class="m3-sheet__header">
-        <h2 id="selftest-sheet-title" class="m3-sheet__title">Tools &amp; Self-Test</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close tools" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      </div>
-      <div class="m3-sheet__body m3-stack">
-        <div class="m3-tabs m3-tabs--secondary">
-          <div class="m3-tabs__tablist" role="tablist" aria-label="Diagnostics and network tools">
-            <button type="button" id="tab-autotest" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-autotest" tabindex="0">
-              <span class="m3-tabs__content">Auto-Test</span>
-            </button>
-            <button type="button" id="tab-nettools" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-nettools" tabindex="-1">
-              <span class="m3-tabs__content">Net Tools</span>
-            </button>
+        <div id="macros-tabs" class="m3-tabs m3-tabs--secondary">
+          <div class="m3-tabs__tablist" role="tablist" aria-label="Snippets and macros">
+            <button type="button" id="tab-macros-snippets" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-macros-snippets" tabindex="0" data-value="snippets"><span class="m3-tabs__content">Snippets</span></button>
+            <button type="button" id="tab-macros-macros" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-macros-macros" tabindex="-1" data-value="macros"><span class="m3-tabs__content">Macros</span></button>
             <span class="m3-tabs__indicator" aria-hidden="true"></span>
           </div>
-
           <div class="m3-tabs__panels">
-            <div id="panel-autotest" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-autotest">
-              <p class="m3-body-small term-muted">Runs 7 safe live checks on your active pane to verify I/O, colors, backpressure, ports, Git, and Ctrl+C.</p>
-
-              <div id="selftest-shell-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Target shell" data-selection="single">
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="powershell">PowerShell</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="unix">Unix / Mac</button>
-                <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="cmd">CMD</button>
-              </div>
-
-              <div class="m3-row m3-row--between">
-                <span id="selftest-summary" class="m3-badge m3-badge--text m3-badge--tonal" role="status">Ready · 7 checks</span>
-                <button type="button" id="run-selftest-btn" class="m3-button m3-button--filled">
-                  <span class="m3-button__label">Run All Checks</span>
-                </button>
-              </div>
-
-              <div id="selftest-progress" class="m3-progress" role="progressbar" aria-label="Self-test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <div class="m3-progress__linear" aria-hidden="true">
-                  <div class="m3-progress__active"></div>
-                  <div class="m3-progress__active-secondary"></div>
-                  <div class="m3-progress__track">
-                    <span class="m3-progress__stop"></span>
-                  </div>
-                </div>
-              </div>
-
-              <ul id="selftest-list" class="m3-list m3-list--segmented" role="list" aria-label="Diagnostic checks"></ul>
-            </div>
-
-            <div id="panel-nettools" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-nettools" hidden>
-              <form id="nettool-form" class="m3-stack m3-stack--tight">
-                <input type="hidden" name="tool" value="ping" />
-                <div id="nettool-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Network tool" data-selection="single">
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="ping">Ping</button>
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="port">Port</button>
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="dns">DNS</button>
-                  <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="listen">Ports</button>
-                </div>
-
-                <div id="nettool-host-row" class="m3-row m3-row--tight">
-                  <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-                    <div class="m3-text-field__container">
-                      <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="nettool-host" name="host" type="text" value="1.1.1.1" placeholder=" " />
-                        <label class="m3-text-field__label" for="nettool-host">Host or IP</label>
-                      </div>
-                    </div>
-                  </div>
-                  <div id="nettool-port-wrap" class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field hidden>
-                    <div class="m3-text-field__container">
-                      <div class="m3-text-field__field">
-                        <input class="m3-text-field__input" id="nettool-port" name="port" type="number" value="443" min="1" max="65535" placeholder=" " />
-                        <label class="m3-text-field__label" for="nettool-port">Port</label>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <button type="submit" id="run-nettool-btn" class="m3-button m3-button--filled term-full-btn">
-                  <span class="m3-button__label">Run Check</span>
-                </button>
-              </form>
-              <pre id="nettool-output" class="term-net-out">Select a tool and click Run Check.</pre>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="snippets-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="snippets-sheet-title" hidden>
-    <div class="m3-sheet__scrim" aria-hidden="true"></div>
-    <div class="m3-sheet__panel">
-      <div class="m3-sheet__header">
-        <h2 id="snippets-sheet-title" class="m3-sheet__title">Macros &amp; Snippets</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close macros and snippets" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      </div>
-      <div class="m3-sheet__body m3-stack">
-        <div class="m3-tabs m3-tabs--secondary">
-          <div class="m3-tabs__tablist" role="tablist" aria-label="Commands and macros">
-            <button type="button" id="tab-snippets" class="m3-tabs__tab is-active" role="tab" aria-selected="true" aria-controls="panel-snippets" tabindex="0">
-              <span class="m3-tabs__content">Snippets</span>
-            </button>
-            <button type="button" id="tab-macros" class="m3-tabs__tab" role="tab" aria-selected="false" aria-controls="panel-macros" tabindex="-1">
-              <span class="m3-tabs__content">Macros</span>
-            </button>
-            <span class="m3-tabs__indicator" aria-hidden="true"></span>
-          </div>
-
-          <div class="m3-tabs__panels">
-            <div id="panel-snippets" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-snippets">
+            <div id="panel-macros-snippets" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-macros-snippets">
               <form id="snippet-form" class="m3-stack m3-stack--tight">
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="snippet-name" name="name" type="text" required placeholder=" " />
-                      <label class="m3-text-field__label" for="snippet-name">Label (e.g. Git log graph)</label>
-                    </div>
-                  </div>
+                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                  <input class="m3-text-field__input" id="snippet-name" name="name" required placeholder=" " /><label class="m3-text-field__label" for="snippet-name">Snippet name</label>
+                </div></div></div>
+                <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
+                  <textarea class="m3-text-field__input" id="snippet-cmd" name="command" rows="4" spellcheck="false" required placeholder=" "></textarea><label class="m3-text-field__label" for="snippet-cmd">Command</label>
+                </div></div></div>
+                <div class="m3-row m3-row--tight">
+                  <button type="submit" id="snippet-save-btn" class="m3-button m3-button--filled"><span class="m3-button__label">Save Snippet</span></button>
+                  <button type="button" id="snippet-cancel-btn" class="m3-button m3-button--text" hidden><span class="m3-button__label">Cancel</span></button>
                 </div>
-                <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-                  <div class="m3-text-field__container">
-                    <div class="m3-text-field__field">
-                      <input class="m3-text-field__input" id="snippet-cmd" name="cmd" type="text" required placeholder=" " />
-                      <label class="m3-text-field__label" for="snippet-cmd">Command</label>
-                    </div>
-                  </div>
-                </div>
-                <button type="submit" class="m3-button m3-button--tonal term-full-btn">
-                  <span class="m3-button__label">Save Snippet</span>
-                </button>
               </form>
               <ul id="snippet-list" class="m3-list m3-list--segmented" role="list" aria-label="Saved snippets"></ul>
             </div>
-
-            <div id="panel-macros" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-macros" hidden>
-              <p class="m3-body-small term-muted">Use <strong>Record</strong> in the top bar to capture keystrokes, then replay here on 1 or all MultiExec panes.</p>
+            <div id="panel-macros-macros" class="m3-tabs__panel" role="tabpanel" aria-labelledby="tab-macros-macros" hidden>
               <ul id="macro-list" class="m3-list m3-list--segmented" role="list" aria-label="Recorded macros"></ul>
             </div>
           </div>
@@ -951,108 +1046,7 @@
     </div>
   </div>
 
-  <div id="appearance-sheet" class="m3-sheet m3-sheet--side m3-sheet--trailing" role="dialog" aria-modal="true" aria-labelledby="appearance-sheet-title" hidden>
-    <div class="m3-sheet__scrim" aria-hidden="true"></div>
-    <div class="m3-sheet__panel">
-      <div class="m3-sheet__header">
-        <h2 id="appearance-sheet-title" class="m3-sheet__title">Appearance</h2>
-        <button type="button" class="m3-sheet__close" aria-label="Close appearance" data-m3-sheet-close>
-          <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      </div>
-      <div class="m3-sheet__body">
-        <section class="m3-theme-controller m3-theme-controller--flush" data-m3-theme-controller aria-label="Theme and motion settings"></section>
-      </div>
-    </div>
-  </div>
-
-  <dialog id="vault-dialog" class="m3-dialog" closedby="any" aria-labelledby="vault-dialog-title">
-    <div class="m3-dialog__header">
-      <h2 id="vault-dialog-title" class="m3-dialog__title">AES-256-GCM Master Vault</h2>
-    </div>
-    <form id="vault-form" class="m3-dialog__content m3-stack">
-      <p id="vault-desc" class="m3-body-small term-muted">Encrypt saved sessions, SSH tunnels, macros, and snippets locally with PBKDF2 + AES-256-GCM. Auto-locks after 15 min idle.</p>
-
-      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-        <div class="m3-text-field__container">
-          <div class="m3-text-field__field">
-            <input class="m3-text-field__input" id="vault-password" name="password" type="password" autocomplete="current-password" placeholder=" " />
-            <label class="m3-text-field__label" for="vault-password">Master password (min 6 chars)</label>
-          </div>
-        </div>
-      </div>
-
-      <div class="m3-row m3-row--tight">
-        <button type="button" id="vault-export-btn" class="m3-button m3-button--outlined m3-button--xs">
-          <span class="m3-button__label">Export Backup</span>
-        </button>
-        <button type="button" id="vault-import-btn" class="m3-button m3-button--outlined m3-button--xs">
-          <span class="m3-button__label">Import Backup</span>
-        </button>
-        <button type="button" id="vault-lock-btn" class="m3-button m3-button--tonal m3-button--xs" hidden>
-          <span class="m3-button__label">Lock Now</span>
-        </button>
-      </div>
-      <input id="vault-import-input" type="file" accept=".json,application/json" hidden />
-    </form>
-    <div class="m3-dialog__actions">
-      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Close</button>
-      <button type="submit" form="vault-form" id="vault-submit-btn" class="m3-dialog__action m3-dialog__action--filled">Enable Vault</button>
-    </div>
-  </dialog>
-
-  <dialog id="vnc-dialog" class="m3-dialog m3-dialog--fullscreen" closedby="any" aria-labelledby="vnc-dialog-title">
-    <div class="m3-dialog__topbar">
-      <button type="button" class="m3-dialog__close m3-state-layer" data-m3-dialog-close aria-label="Close VNC viewer">
-        <svg class="m3-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-      </button>
-      <h2 id="vnc-dialog-title" class="m3-dialog__title">VNC Remote Desktop</h2>
-      <div class="term-session-bar__group">
-        <button type="button" id="vnc-cad-btn" class="m3-button m3-button--outlined m3-button--xs" disabled>
-          <span class="m3-button__label">Ctrl+Alt+Del</span>
-        </button>
-        <button type="button" id="vnc-connect-btn" class="m3-button m3-button--filled m3-button--xs">
-          <span class="m3-button__label">Connect</span>
-        </button>
-      </div>
-    </div>
-    <div class="m3-dialog__content term-preview-body">
-      <div class="m3-row m3-row--form">
-        <div class="m3-text-field m3-text-field--outlined term-path-field" data-m3-text-field>
-          <div class="m3-text-field__container">
-            <div class="m3-text-field__field">
-              <input class="m3-text-field__input" id="vnc-url" type="text" value="ws://127.0.0.1:6080/websockify" placeholder=" " />
-              <label class="m3-text-field__label" for="vnc-url">Websockify VNC URL</label>
-            </div>
-          </div>
-        </div>
-        <div class="m3-text-field m3-text-field--outlined term-port-field" data-m3-text-field>
-          <div class="m3-text-field__container">
-            <div class="m3-text-field__field">
-              <input class="m3-text-field__input" id="vnc-pass" type="password" placeholder=" " />
-              <label class="m3-text-field__label" for="vnc-pass">VNC Password</label>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div id="vnc-screen" class="term-vnc-screen"></div>
-    </div>
-  </dialog>
-
-  <dialog id="hostkey-dialog" class="m3-dialog" closedby="any" aria-labelledby="hostkey-dialog-title">
-    <div class="m3-dialog__header">
-      <h2 id="hostkey-dialog-title" class="m3-dialog__title">Trust New Server Fingerprint?</h2>
-    </div>
-    <div class="m3-dialog__content m3-stack m3-stack--tight">
-      <p class="m3-body-small term-muted">First time connecting to this server. Verify its SSH fingerprint before adding it to <code>~/.ssh/known_hosts</code>:</p>
-      <pre id="hostkey-fp" class="term-net-out"></pre>
-    </div>
-    <div class="m3-dialog__actions">
-      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Cancel</button>
-      <button type="button" id="hostkey-trust-btn" class="m3-dialog__action m3-dialog__action--filled">Trust &amp; Re-Test</button>
-    </div>
-  </dialog>
-
+  <script src="https://m3x.umer.ai/cdn/v1/m3x.min.js" data-m3-auto-init="false"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
