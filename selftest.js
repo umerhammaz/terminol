@@ -1,7 +1,10 @@
+import { randomHex } from "./protocol.js";
+
 const ANSI_RE = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~])/g;
 const CTRL_C = "\x03";
 const DEFAULT_TIMEOUT_MS = 6000;
 const INTERRUPT_MAX_MS = 4200;
+const TAG_BYTES = 4;
 
 export function detectShellKind(title) {
   const lower = (title || "").toLowerCase();
@@ -92,7 +95,7 @@ function buildSuite(kind, tag) {
       {
         id: "flood",
         name: "300-Line Backpressure",
-        cmd: `for /L %i in (1,1,300) do @echo L%i & echo WT_^FLOOD_${tag}:300`,
+        cmd: `(for /L %i in (1,1,300) do @echo L%i) && echo WT_^FLOOD_${tag}:300`,
         marker: `WT_FLOOD_${tag}:`,
         timeoutMs: 9000,
       },
@@ -180,7 +183,7 @@ function sleep(ms) {
 }
 
 export async function runSelfTestSuite({ kind, send, subscribe, onUpdate, signal }) {
-  const tag = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const tag = randomHex(TAG_BYTES);
   const checks = buildSuite(kind, tag);
   let passed = 0;
 

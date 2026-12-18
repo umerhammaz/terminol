@@ -9,9 +9,17 @@ import {
 } from "./protocol.js";
 import { stripAnsi } from "./selftest.js";
 
-export const SAFE_HOST_RE = /^[A-Za-z0-9._:-]+$/;
-export const SAFE_USER_RE = /^[A-Za-z0-9._-]+$/;
+export const SAFE_HOST_RE = /^(?:\[[0-9A-Fa-f:]+\]|:[0-9A-Fa-f:]+|[A-Za-z0-9][A-Za-z0-9._:-]{0,252})$/;
+export const SAFE_USER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const SAFE_ALIAS_RE = /^wt-[a-z0-9][a-z0-9-]{0,40}$/;
+export const SAFE_JUMP_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}@)?(?:\[[0-9A-Fa-f:]+\]|:[0-9A-Fa-f:]+|[A-Za-z0-9][A-Za-z0-9._:-]{0,252})$/;
+export const SAFE_DISTRO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SAFE_COM_RE = /^(?:COM\d+|\/dev\/[A-Za-z0-9._-]+)$/i;
+const SAFE_DEV_RE = /^\/dev\/[A-Za-z0-9._-]+$/;
+const WINDOWS_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+const LOCALHOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])$/i;
+const HTTP_PROTOCOLS = new Set(["http:", "https:"]);
+const WS_PROTOCOLS = new Set(["ws:", "wss:"]);
 const ALT_ENTER_RE = /\x1b\[\?(?:1049|1047|47)h/;
 const ALT_EXIT_RE = /\x1b\[\?(?:1049|1047|47)l/;
 const EXISTING_COLOR_RE = /\x1b\[[0-9;]*m/;
@@ -24,6 +32,96 @@ const ANSI_RESET = "\x1b[0m";
 
 const TRANSCRIPT_MAX_CHARS = 512 * 1024;
 const TUNNEL_BOOT_DELAY_MS = 450;
+const DEFAULT_SSH_PORT = 22;
+const DEFAULT_RDP_PORT = 3389;
+const DEFAULT_VNC_PORT = 6080;
+const DEFAULT_TTYD_PORT = 7681;
+const MIN_PORT = 1;
+const MAX_PORT = 65535;
+const DEFAULT_BAUD = 115200;
+const MIN_BAUD = 300;
+const MAX_BAUD = 4000000;
+const ALIAS_PREFIX = "wt-";
+const ALIAS_MAX_SUFFIX_LEN = 40;
+const ALIAS_FIRST_COLLISION = 2;
+const BLOB_REVOKE_DELAY_MS = 1000;
+
+export const DEFAULT_SETTINGS = {
+  mode: "local",
+  endpoint: "ws://127.0.0.1:7681/ws",
+  autoConnect: false,
+  lanAutoSsh: true,
+  tableDensity: "comfortable",
+  uiDensity: "comfortable",
+  defaultUser: "ubuntu",
+  fontSize: 13,
+  cursorBlink: true,
+  syntaxEnabled: true,
+  pollMs: 3500,
+  scrollback: 2000,
+  defaultShell: "auto",
+  idleLockMin: 15,
+  paneLayout: "auto",
+};
+
+export function assertSafeHost(raw, label = "host") {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value || !SAFE_HOST_RE.test(value)) throw new Error(`Invalid ${label}`);
+  return value;
+}
+
+export function assertSafeUser(raw) {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw new Error("Invalid username");
+  const value = raw.trim();
+  if (!value) return "";
+  if (!SAFE_USER_RE.test(value)) throw new Error("Invalid username");
+  return value;
+}
+
+export function assertSafePort(raw, fallback = DEFAULT_SSH_PORT) {
+  const isEmpty = raw === undefined || raw === null || (typeof raw === "string" && !raw.trim());
+  const port = isEmpty ? fallback : Number(raw);
+  if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) {
+    throw new Error("Invalid port");
+  }
+  return port;
+}
+
+export function assertSafeAlias(raw) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value || !SAFE_ALIAS_RE.test(value)) throw new Error("Invalid SSH alias");
+  return value;
+}
+
+export function isSafeLocalPath(rawPath) {
+  if (typeof rawPath !== "string") return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || rawPath.includes("\0")) return false;
+  if (/^(?:\\\\|\/\/)/.test(trimmed)) return false;
+  const basename = trimmed.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+  return !WINDOWS_DEVICE_RE.test(basename);
+}
+
+function sanitizeUrl(raw, protocols) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    return protocols.has(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeHttpUrl(raw) {
+  return sanitizeUrl(raw, HTTP_PROTOCOLS);
+}
+
+export function sanitizeWsUrl(raw) {
+  return sanitizeUrl(raw, WS_PROTOCOLS);
+}
 
 export const DEFAULT_SESSIONS = [
   { id: "loc-ps", folder: "Local", name: "PowerShell", protocol: "local", shell: "powershell" },
@@ -60,63 +158,74 @@ export function writeStore(key, value) {
   }
 }
 
-export function buildSessionCommand(session) {
+export function buildSessionCommand(session, shellKind = "powershell") {
   if (!session || session.protocol === "local") {
-    if (session?.shell === "cmd") return "cmd.exe";
+    const shell = session?.shell;
+    if (shell === "cmd") return "cmd.exe";
+    if (shell === "bash") return "bash -l";
+    if (shell === "zsh") return "zsh -l";
+    if (shell === "powershell" && shellKind === "cmd") return "powershell.exe";
     return "";
   }
   if (session.protocol === "wsl") {
     const distro = (session.distro || "").trim();
-    if (distro && !SAFE_USER_RE.test(distro)) throw new Error("Invalid WSL distro name");
+    if (distro && !SAFE_DISTRO_RE.test(distro)) throw new Error("Invalid WSL distro name");
     return distro ? `wsl.exe -d ${distro}` : "wsl.exe";
   }
   if (session.protocol === "serial") {
-    const port = (session.host || "COM3").trim();
-    const baud = Math.max(300, Math.min(4000000, Number(session.port) || 115200));
+    const port = (session.serialPort || session.host || "COM3").trim();
+    const baud = Math.max(MIN_BAUD, Math.min(MAX_BAUD, Math.floor(Number(session.baud || session.port) || DEFAULT_BAUD)));
     if (!SAFE_COM_RE.test(port)) throw new Error("Invalid serial port name");
+    if (shellKind === "unix") {
+      if (!SAFE_DEV_RE.test(port)) throw new Error("Invalid Unix serial device path");
+      return `screen ${port} ${baud}`;
+    }
     return `powershell -NoP -C "$p=New-Object IO.Ports.SerialPort '${port}',${baud};$p.Open();while($true){if($p.BytesToRead){Write-Host -NoNewline $p.ReadExisting()};Start-Sleep -Milliseconds 30}"`;
   }
   if (session.protocol === "ssh") {
     const alias = (session.alias || "").trim();
-    if (alias && SAFE_USER_RE.test(alias)) {
-      return `ssh -o ServerAliveInterval=30 ${alias}`;
+    if (alias) {
+      if (!SAFE_ALIAS_RE.test(alias) && !SAFE_USER_RE.test(alias)) {
+        throw new Error("Invalid SSH alias");
+      }
+      return `ssh -o ServerAliveInterval=30 -- ${alias}`;
     }
-    const host = (session.host || "").trim();
-    const user = (session.user || "").trim();
-    const port = Number(session.port) || 22;
+    const host = assertSafeHost(session.host, "SSH hostname");
+    const user = assertSafeUser(session.user);
+    const port = assertSafePort(session.port, DEFAULT_SSH_PORT);
     const jump = (session.jump || "").trim();
-    if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid SSH hostname");
-    if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid SSH username");
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
     const target = user ? `${user}@${host}` : host;
     const parts = ["ssh", "-o", "ServerAliveInterval=30"];
-    if (port !== 22) parts.push("-p", String(port));
+    if (port !== DEFAULT_SSH_PORT) parts.push("-p", String(port));
     if (jump) {
-      if (!/^[A-Za-z0-9._@:-]+$/.test(jump)) throw new Error("Invalid Jump Host format");
+      if (!SAFE_JUMP_RE.test(jump)) throw new Error("Invalid Jump Host format");
       parts.push("-J", jump);
     }
-    parts.push(target);
+    parts.push("--", target);
     return parts.join(" ");
   }
   if (session.protocol === "rdp") {
-    const host = (session.host || "").trim();
-    const port = Number(session.port) || 3389;
-    if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid RDP hostname");
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid RDP port");
+    const host = assertSafeHost(session.host, "RDP hostname");
+    const port = assertSafePort(session.port, DEFAULT_RDP_PORT);
     return `mstsc.exe /v:${host}:${port}`;
   }
   return "";
 }
 
 export function normalizeVncUrl(rawHost, rawPort) {
-  const trimmed = (rawHost || "").trim();
+  const trimmed = typeof rawHost === "string" ? rawHost.trim() : "";
   if (!trimmed) throw new Error("VNC WebSocket URL or host is required");
-  if (/^wss?:\/\//i.test(trimmed)) return new URL(trimmed).toString();
-  if (!SAFE_HOST_RE.test(trimmed)) throw new Error("Invalid VNC host");
-  const port = Number(rawPort) || 6080;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid VNC port");
-  const proto = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(trimmed) ? "ws" : "wss";
-  return `${proto}://${trimmed}:${port}/websockify`;
+  if (/^wss?:\/\//i.test(trimmed)) {
+    const safe = sanitizeWsUrl(trimmed);
+    if (!safe) throw new Error("Invalid VNC WebSocket URL");
+    return safe;
+  }
+  const host = assertSafeHost(trimmed, "VNC host");
+  const port = assertSafePort(rawPort, DEFAULT_VNC_PORT);
+  const proto = LOCALHOST_RE.test(host) ? "ws" : "wss";
+  const safe = sanitizeWsUrl(`${proto}://${host}:${port}/websockify`);
+  if (!safe) throw new Error("Invalid VNC WebSocket URL");
+  return safe;
 }
 
 // Extracts host, user, port, jump host, and .pem hint from pasted AWS "ssh -i ..." strings.
@@ -131,12 +240,15 @@ export function parseSshCommand(raw) {
   let keyHint = "";
   let port = null;
   let jump = "";
+  let flagUser = "";
   let target = "";
 
   for (let i = isCmd ? 1 : 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t === "-i" && tokens[i + 1]) {
       keyHint = clean(tokens[++i]).split(/[\\/]/).pop();
+    } else if (t === "-l" && tokens[i + 1]) {
+      flagUser = clean(tokens[++i]);
     } else if (t === "-p" && tokens[i + 1]) {
       port = Number(clean(tokens[++i])) || null;
     } else if (t === "-J" && tokens[i + 1]) {
@@ -150,19 +262,32 @@ export function parseSshCommand(raw) {
 
   if (!target) return null;
   const atIdx = target.lastIndexOf("@");
-  const user = atIdx > 0 ? target.slice(0, atIdx) : "";
+  const rawUser = atIdx > 0 ? target.slice(0, atIdx) : flagUser;
+  const user = rawUser && SAFE_USER_RE.test(rawUser) ? rawUser : "";
   const host = atIdx > 0 ? target.slice(atIdx + 1) : target;
   if (!SAFE_HOST_RE.test(host)) return null;
   return { host, user, port, jump, keyHint };
 }
 
-export function makeSshAlias(name, host) {
+export function makeSshAlias(name, host, existingAliases = []) {
   const slug = (name || host || "server")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(0, 26);
-  return `wt-${slug || "server"}`;
+    .slice(0, ALIAS_MAX_SUFFIX_LEN)
+    .replace(/-+$/, "");
+  const base = slug || "server";
+  const taken = new Set(existingAliases);
+  let candidate = `${ALIAS_PREFIX}${base}`;
+  let suffixNum = ALIAS_FIRST_COLLISION;
+  while (taken.has(candidate)) {
+    const suffix = `-${suffixNum}`;
+    const headLen = Math.max(1, ALIAS_MAX_SUFFIX_LEN - suffix.length);
+    const head = base.slice(0, headLen).replace(/-+$/, "") || "s";
+    candidate = `${ALIAS_PREFIX}${head}${suffix}`;
+    suffixNum++;
+  }
+  return candidate;
 }
 
 export function isPrivateLanHost(rawHost) {
@@ -179,20 +304,29 @@ export function isPrivateLanHost(rawHost) {
 export function parseLanEndpoint(rawInput) {
   const value = (rawInput || "").trim();
   if (!value) return null;
-  const cmdParsed = parseSshCommand(value);
-  if (cmdParsed && isPrivateLanHost(cmdParsed.host)) {
-    return { host: cmdParsed.host, user: cmdParsed.user || "", port: cmdParsed.port || 22 };
+  if (/^(?:wss?|https?):\/\//i.test(value) || /\/ws(?:$|[?#])/i.test(value)) return null;
+  if (/^ssh\s+/i.test(value)) {
+    const cmdParsed = parseSshCommand(value);
+    if (cmdParsed && isPrivateLanHost(cmdParsed.host)) {
+      return { host: cmdParsed.host, user: cmdParsed.user || "", port: cmdParsed.port || DEFAULT_SSH_PORT };
+    }
+    return null;
   }
+  const isSshScheme = /^ssh:\/\//i.test(value);
   const stripped = value
-    .replace(/^(?:wss?|https?|ssh):\/\//i, "")
+    .replace(/^ssh:\/\//i, "")
     .replace(/\/.*$/, "");
   const atIdx = stripped.lastIndexOf("@");
   const user = atIdx > 0 ? stripped.slice(0, atIdx) : "";
   const hostPort = atIdx > 0 ? stripped.slice(atIdx + 1) : stripped;
-  const [host, rawPort] = hostPort.split(":");
+  const [host, rawPort, ...extra] = hostPort.split(":");
+  if (extra.length > 0) return null;
   if (!isPrivateLanHost(host)) return null;
   if (user && !SAFE_USER_RE.test(user)) return null;
-  const port = rawPort && Number(rawPort) !== 7681 ? Number(rawPort) || 22 : 22;
+  if (rawPort === undefined) return { host, user, port: DEFAULT_SSH_PORT };
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) return null;
+  if (!isSshScheme && port === DEFAULT_TTYD_PORT) return null;
   return { host, user, port };
 }
 
@@ -200,43 +334,37 @@ export function buildPairVmCommand(session, rawPubKey) {
   const keyMatch = (rawPubKey || "").trim().match(/^(ssh-ed25519\s+[A-Za-z0-9+/=]+)/);
   if (!keyMatch) throw new Error("Invalid Ed25519 public key");
   const cleanKey = keyMatch[1];
-  const host = (session.host || "").trim();
-  const user = (session.user || "").trim();
-  const port = Number(session.port) || 22;
-  if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid VM hostname or IP");
-  if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid VM username");
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
+  const host = assertSafeHost(session.host, "VM hostname or IP");
+  const user = assertSafeUser(session.user);
+  const port = assertSafePort(session.port, DEFAULT_SSH_PORT);
   const target = user ? `${user}@${host}` : host;
-  const portArg = port !== 22 ? ` -p ${port}` : "";
+  const portArg = port !== DEFAULT_SSH_PORT ? ` -p ${port}` : "";
   const remote = `mkdir -p ~/.ssh && chmod 700 ~/.ssh && (grep -qxF '${cleanKey}' ~/.ssh/authorized_keys 2>/dev/null || echo '${cleanKey}' >> ~/.ssh/authorized_keys) && chmod 600 ~/.ssh/authorized_keys && echo WT_PAIRED_OK`;
-  return `ssh -o StrictHostKeyChecking=accept-new${portArg} ${target} "${remote}"`;
+  return `ssh -o StrictHostKeyChecking=accept-new${portArg} -- ${target} "${remote}"`;
 }
 
 export function buildTunnelCommand(tunnel) {
-  const host = (tunnel.sshHost || "").trim();
-  const user = (tunnel.sshUser || "").trim();
-  const sshPort = Number(tunnel.sshPort) || 22;
-  const localPort = Number(tunnel.localPort);
+  const host = typeof tunnel.sshHost === "string" ? tunnel.sshHost.trim() : "";
+  const isAlias = SAFE_ALIAS_RE.test(host);
+  if (!isAlias) assertSafeHost(host, "SSH server host");
+  const user = isAlias ? "" : assertSafeUser(tunnel.sshUser);
+  const sshPort = assertSafePort(tunnel.sshPort, DEFAULT_SSH_PORT);
+  const localPort = assertSafePort(tunnel.localPort, null);
   const remoteHost = (tunnel.remoteHost || "127.0.0.1").trim();
-  const remotePort = Number(tunnel.remotePort);
-
-  if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid SSH server host");
-  if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid SSH username");
-  if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) throw new Error("Invalid local port");
 
   const target = user ? `${user}@${host}` : host;
   const parts = ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30"];
-  if (sshPort !== 22) parts.push("-p", String(sshPort));
+  if (sshPort !== DEFAULT_SSH_PORT) parts.push("-p", String(sshPort));
 
   if (tunnel.type === "D") {
     parts.push("-D", `127.0.0.1:${localPort}`);
   } else {
-    if (!SAFE_HOST_RE.test(remoteHost)) throw new Error("Invalid remote target host");
-    if (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535) throw new Error("Invalid remote port");
+    const safeRemoteHost = assertSafeHost(remoteHost, "remote target host");
+    const remotePort = assertSafePort(tunnel.remotePort, null);
     const flag = tunnel.type === "R" ? "-R" : "-L";
-    parts.push(flag, `${localPort}:${remoteHost}:${remotePort}`);
+    parts.push(flag, `${localPort}:${safeRemoteHost}:${remotePort}`);
   }
-  parts.push(target);
+  parts.push("--", target);
   return parts.join(" ");
 }
 
@@ -277,14 +405,18 @@ export function createTranscript(maxChars = TRANSCRIPT_MAX_CHARS) {
   };
 }
 
-export function downloadTextFile(filename, content) {
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+export function downloadBytesFile(filename, bytes, mime = "application/octet-stream") {
+  const blob = new Blob([bytes], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), BLOB_REVOKE_DELAY_MS);
+}
+
+export function downloadTextFile(filename, content) {
+  downloadBytesFile(filename, content, "text/plain;charset=utf-8");
 }
 
 // Spawns one isolated background ttyd socket per SSH tunnel; closing kills ssh cleanly via SIGHUP.

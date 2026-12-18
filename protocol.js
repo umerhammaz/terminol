@@ -24,6 +24,53 @@ export function clampDims(columns, rows) {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const DEFAULT_RANDOM_BYTES = 16;
+const HEX_RADIX = 16;
+const HEX_BYTE_WIDTH = 2;
+
+export function bytesToBase64(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = "";
+  for (let i = 0; i < view.length; i++) {
+    binary += String.fromCharCode(view[i]);
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(b64) {
+  const binary = atob(b64.replace(/\s+/g, ""));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+export function toBase64Utf8(str) {
+  return bytesToBase64(encoder.encode(str));
+}
+
+export function fromBase64Utf8(b64) {
+  return decoder.decode(base64ToBytes(b64));
+}
+
+export function randomHex(byteLength = DEFAULT_RANDOM_BYTES) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(HEX_RADIX).padStart(HEX_BYTE_WIDTH, "0");
+  }
+  return hex.toUpperCase();
+}
+
+export function randomToken(byteLength = DEFAULT_RANDOM_BYTES) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return bytesToBase64(bytes)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
 export function normalizeTtydUrl(rawInput) {
   let value = rawInput.trim();
   if (!value) throw new Error("Endpoint URL is required");
@@ -46,7 +93,7 @@ export function normalizeTtydUrl(rawInput) {
 export function encodeAuthToken(credential) {
   const trimmed = (credential || "").trim();
   if (!trimmed) return "";
-  return trimmed.includes(":") ? btoa(trimmed) : trimmed;
+  return trimmed.includes(":") ? toBase64Utf8(trimmed) : trimmed;
 }
 
 export function encodeInitFrame(authToken, columns, rows) {
@@ -75,6 +122,18 @@ export function decodeServerFrame(buffer) {
 
 export function decodeText(bytes) {
   return decoder.decode(bytes);
+}
+
+export function createTextDecoder() {
+  const instance = new TextDecoder();
+  return {
+    decode(bytes, stream = true) {
+      return instance.decode(bytes, { stream });
+    },
+    flush() {
+      return instance.decode();
+    },
+  };
 }
 
 // Extracts VS Code OSC 133 command exit badges from terminal output.
