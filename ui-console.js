@@ -9,7 +9,6 @@ import {
   FLOW_LOW_WATER,
   SRV_OUTPUT,
   SRV_SET_TITLE,
-  TTYD_SUBPROTOCOL,
   createTextDecoder,
   decodeServerFrame,
   decodeText,
@@ -18,6 +17,7 @@ import {
   encodeResize,
   parseCwdSignal,
   parseShellExit,
+  prepareBridgeProtocols,
 } from "./protocol.js";
 import {
   buildSessionCommand,
@@ -207,7 +207,7 @@ export function initConsole(ctx) {
 
   function sendToPane(target, data) {
     const pane = typeof target === "object" ? target : state.panes.get(target);
-    if (!pane || pane.ws.readyState !== WebSocket.OPEN) return false;
+    if (!pane || pane.ws?.readyState !== WebSocket.OPEN) return false;
     pane.ws.send(encodeCommand(CMD_INPUT, data));
     return true;
   }
@@ -276,13 +276,13 @@ export function initConsole(ctx) {
   function handlePaneOutput(pane, payload) {
     const byteLen = payload.byteLength;
     pane.pendingBytes += byteLen;
-    if (!pane.paused && pane.pendingBytes >= FLOW_HIGH_WATER && pane.ws.readyState === WebSocket.OPEN) {
+    if (!pane.paused && pane.pendingBytes >= FLOW_HIGH_WATER && pane.ws?.readyState === WebSocket.OPEN) {
       pane.paused = true;
       pane.ws.send(encodeCommand(CMD_PAUSE));
     }
     const ack = () => {
       pane.pendingBytes = Math.max(0, pane.pendingBytes - byteLen);
-      if (pane.paused && pane.pendingBytes <= FLOW_LOW_WATER && pane.ws.readyState === WebSocket.OPEN) {
+      if (pane.paused && pane.pendingBytes <= FLOW_LOW_WATER && pane.ws?.readyState === WebSocket.OPEN) {
         pane.paused = false;
         pane.ws.send(encodeCommand(CMD_RESUME));
       }
@@ -386,8 +386,9 @@ export function initConsole(ctx) {
     );
     el("pane-grid")?.append(card);
     M3X.init(card);
-    const ws = new WebSocket(state.wsUrl, [TTYD_SUBPROTOCOL]);
-    ws.binaryType = "arraybuffer";
+    const paneWsUrl = state.wsUrl;
+    const paneSecret = state.bridgeSecret;
+    const paneAuthToken = state.authToken;
     const pane = {
       id,
       label: paneLabel,
@@ -396,7 +397,8 @@ export function initConsole(ctx) {
       isLocal: paneIsLocal,
       sshTarget: isSsh ? (session.alias || (session.user ? `${session.user}@${session.host}` : session.host)) : "",
       sshPort: isSsh ? Number(session.port) || DEFAULT_SSH_PORT : 0,
-      ws,
+      ws: null,
+      closed: false,
       card,
       titleEl,
       statusEl,
@@ -420,55 +422,74 @@ export function initConsole(ctx) {
       body,
       (data) => handlePaneInput(pane, data),
       (cols, rows) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(encodeResize(cols, rows));
+        if (pane.ws?.readyState === WebSocket.OPEN) pane.ws.send(encodeResize(cols, rows));
       },
     );
-    ws.onopen = () => {
-      if (!state.panes.has(id)) return;
-      setPaneStatus(statusEl, "Live", "m3-badge--primary");
-      ws.send(encodeInitFrame(state.authToken, pane.adapter.cols, pane.adapter.rows));
-      if (bootCmd) {
-        const line = /[\r\n]$/.test(bootCmd) ? bootCmd : `${bootCmd}\r`;
-        bootTimers.set(id, setTimeout(() => {
-          bootTimers.delete(id);
-          if (state.panes.has(id)) sendToPane(pane, line);
-        }, SESSION_CMD_DELAY_MS));
-      }
-      ctx.dashboardApi?.render?.();
-    };
-    ws.onmessage = (ev) => {
-      if (!state.panes.has(id)) return;
-      const frame = decodeServerFrame(ev.data);
-      if (!frame) return;
-      if (frame.cmd === SRV_SET_TITLE) {
-        const title = decodeText(frame.payload).trim();
-        if (!title) return;
-        const kind = detectShellKind(title);
-        if (kind) {
-          pane.shellKind = kind;
-          if (state.activePaneId === id) ctx.workspaceApi?.syncShellSelector?.(kind);
+    (async () => {
+      let protocols;
+      try {
+        protocols = await prepareBridgeProtocols(paneWsUrl, paneSecret);
+      } catch (err) {
+        if (!pane.closed && state.panes.has(id)) {
+          setPaneStatus(statusEl, "Error", "term-badge--error");
+          M3X.toast({ message: err?.message || "Failed to authenticate terminal pane" });
         }
-        if (pane.isLocal && !label && !session) {
-          pane.label = title;
-          titleEl.textContent = title;
-          titleEl.title = title;
-        }
-      } else if (frame.cmd === SRV_OUTPUT) {
-        handlePaneOutput(pane, frame.payload);
+        return;
       }
-    };
-    ws.onerror = () => {
-      if (state.panes.has(id)) setPaneStatus(statusEl, "Error", "term-badge--error");
-    };
-    ws.onclose = () => {
-      clearTimeout(bootTimers.get(id));
-      bootTimers.delete(id);
-      if (!state.panes.has(id)) return;
-      const tail = pane.textDecoder.flush();
-      if (tail) pane.adapter.write(tail);
-      if (!statusEl.textContent.startsWith("Exit ")) setPaneStatus(statusEl, "Closed");
-      ctx.dashboardApi?.render?.();
-    };
+      if (pane.closed || !state.panes.has(id)) return;
+      const ws = new WebSocket(paneWsUrl, protocols);
+      ws.binaryType = "arraybuffer";
+      pane.ws = ws;
+      ws.onopen = () => {
+        if (pane.closed || !state.panes.has(id)) {
+          ws.close();
+          return;
+        }
+        setPaneStatus(statusEl, "Live", "m3-badge--primary");
+        ws.send(encodeInitFrame(paneAuthToken, pane.adapter.cols, pane.adapter.rows));
+        if (bootCmd) {
+          const line = /[\r\n]$/.test(bootCmd) ? bootCmd : `${bootCmd}\r`;
+          bootTimers.set(id, setTimeout(() => {
+            bootTimers.delete(id);
+            if (!pane.closed && state.panes.has(id)) sendToPane(pane, line);
+          }, SESSION_CMD_DELAY_MS));
+        }
+        ctx.dashboardApi?.render?.();
+      };
+      ws.onmessage = (ev) => {
+        if (pane.closed || !state.panes.has(id)) return;
+        const frame = decodeServerFrame(ev.data);
+        if (!frame) return;
+        if (frame.cmd === SRV_SET_TITLE) {
+          const title = decodeText(frame.payload).trim();
+          if (!title) return;
+          const kind = detectShellKind(title);
+          if (kind) {
+            pane.shellKind = kind;
+            if (state.activePaneId === id) ctx.workspaceApi?.syncShellSelector?.(kind);
+          }
+          if (pane.isLocal && !label && !session) {
+            pane.label = title;
+            titleEl.textContent = title;
+            titleEl.title = title;
+          }
+        } else if (frame.cmd === SRV_OUTPUT) {
+          handlePaneOutput(pane, frame.payload);
+        }
+      };
+      ws.onerror = () => {
+        if (!pane.closed && state.panes.has(id)) setPaneStatus(statusEl, "Error", "term-badge--error");
+      };
+      ws.onclose = () => {
+        clearTimeout(bootTimers.get(id));
+        bootTimers.delete(id);
+        if (pane.closed || !state.panes.has(id)) return;
+        const tail = pane.textDecoder.flush();
+        if (tail) pane.adapter.write(tail);
+        if (!statusEl.textContent.startsWith("Exit ")) setPaneStatus(statusEl, "Closed");
+        ctx.dashboardApi?.render?.();
+      };
+    })();
     focusPane(id);
     refreshNavBadges();
     ctx.dashboardApi?.render?.();
@@ -499,12 +520,13 @@ export function initConsole(ctx) {
   function removePane(id) {
     const pane = state.panes.get(id);
     if (!pane) return;
+    pane.closed = true;
     state.panes.delete(id);
     clearTimeout(bootTimers.get(id));
     bootTimers.delete(id);
     pane.listeners.clear();
     try {
-      pane.ws.close();
+      pane.ws?.close();
     } catch {}
     pane.adapter.dispose();
     M3X.destroy(pane.card);

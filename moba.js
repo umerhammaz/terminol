@@ -1,11 +1,12 @@
 import {
   CMD_INPUT,
   SRV_OUTPUT,
-  TTYD_SUBPROTOCOL,
   decodeServerFrame,
   decodeText,
+  encodeAuthToken,
   encodeCommand,
   encodeInitFrame,
+  prepareBridgeProtocols,
 } from "./protocol.js";
 import { stripAnsi } from "./selftest.js";
 
@@ -426,54 +427,77 @@ export function createTunnelManager(onChange) {
   function stop(id) {
     const entry = active.get(id);
     if (!entry) return;
+    entry.stopped = true;
     active.delete(id);
-    if (entry.ws.readyState === WebSocket.OPEN || entry.ws.readyState === WebSocket.CONNECTING) {
+    if (entry.ws && (entry.ws.readyState === WebSocket.OPEN || entry.ws.readyState === WebSocket.CONNECTING)) {
       entry.ws.close(1000, "tunnel stopped");
     }
     onChange();
   }
 
-  function start(tunnel, wsUrl, authToken) {
+  function start(tunnel, wsUrl, credential = "") {
     if (!wsUrl) throw new Error("Connect to local terminal bridge first");
     stop(tunnel.id);
     const cmd = buildTunnelCommand(tunnel);
+    const initToken = encodeAuthToken(credential);
 
-    const ws = new WebSocket(wsUrl, [TTYD_SUBPROTOCOL]);
-    ws.binaryType = "arraybuffer";
-    const entry = { ws, status: "starting", lastLog: "" };
+    const entry = { ws: null, stopped: false, status: "starting", lastLog: "" };
     active.set(tunnel.id, entry);
     onChange();
 
-    ws.addEventListener("open", () => {
-      ws.send(encodeInitFrame(authToken, 100, 24));
-      setTimeout(() => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        ws.send(encodeCommand(CMD_INPUT, `${cmd}\r`));
-        entry.status = "active";
-        onChange();
-      }, TUNNEL_BOOT_DELAY_MS);
-    });
-
-    ws.addEventListener("message", (ev) => {
-      if (!(ev.data instanceof ArrayBuffer)) return;
-      const frame = decodeServerFrame(ev.data);
-      if (frame?.cmd !== SRV_OUTPUT) return;
-      const line = stripAnsi(decodeText(frame.payload)).trim();
-      if (line) {
-        entry.lastLog = line.slice(-120);
-        if (/failed|denied|refused|could not|error/i.test(line)) {
+    (async () => {
+      let protocols;
+      try {
+        protocols = await prepareBridgeProtocols(wsUrl, credential);
+      } catch (err) {
+        if (active.get(tunnel.id) === entry && !entry.stopped) {
           entry.status = "error";
+          entry.lastLog = (err?.message || "Bridge authentication failed").slice(-120);
+          onChange();
         }
-        onChange();
+        return;
       }
-    });
+      if (entry.stopped || active.get(tunnel.id) !== entry) return;
 
-    ws.addEventListener("close", () => {
-      if (active.get(tunnel.id) === entry) {
-        active.delete(tunnel.id);
-        onChange();
-      }
-    });
+      const ws = new WebSocket(wsUrl, protocols);
+      ws.binaryType = "arraybuffer";
+      entry.ws = ws;
+
+      ws.addEventListener("open", () => {
+        if (entry.stopped || active.get(tunnel.id) !== entry) {
+          ws.close(1000, "tunnel stopped");
+          return;
+        }
+        ws.send(encodeInitFrame(initToken, 100, 24));
+        setTimeout(() => {
+          if (entry.stopped || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(encodeCommand(CMD_INPUT, `${cmd}\r`));
+          entry.status = "active";
+          onChange();
+        }, TUNNEL_BOOT_DELAY_MS);
+      });
+
+      ws.addEventListener("message", (ev) => {
+        if (!(ev.data instanceof ArrayBuffer)) return;
+        const frame = decodeServerFrame(ev.data);
+        if (frame?.cmd !== SRV_OUTPUT) return;
+        const line = stripAnsi(decodeText(frame.payload)).trim();
+        if (line) {
+          entry.lastLog = line.slice(-120);
+          if (/failed|denied|refused|could not|error/i.test(line)) {
+            entry.status = "error";
+          }
+          onChange();
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        if (active.get(tunnel.id) === entry) {
+          active.delete(tunnel.id);
+          onChange();
+        }
+      });
+    })();
   }
 
   function stopAll() {

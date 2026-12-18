@@ -104,6 +104,7 @@ function boot(M3X) {
     route: "dashboard",
     wsUrl: "",
     authToken: "",
+    bridgeSecret: "",
     hostLabel: "",
     shellKind: "auto",
     cwd: "",
@@ -367,16 +368,28 @@ function boot(M3X) {
 
   function renderSetupCommands() {
     const token = state.setupToken;
-    const credFlag = token ? ` -c "wt:${token}"` : "";
+    const origin = /^https?:\/\//i.test(location.origin) ? location.origin : "";
+    const psEnv = [];
+    const shEnv = [];
+    if (origin) {
+      psEnv.push(`$env:WT_ORIGIN="${origin}"`);
+      shEnv.push(`WT_ORIGIN="${origin}"`);
+    }
+    if (token) {
+      psEnv.push(`$env:WT_CREDENTIAL="wt:${token}"`);
+      shEnv.push(`WT_CREDENTIAL="wt:${token}"`);
+    }
+    const psPrefix = psEnv.length ? `${psEnv.join("; ")}; ` : "";
+    const shPrefix = shEnv.length ? `${shEnv.join(" ")} ` : "";
     const cmds = {
       "cmd-win-dl": `Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VER}/ttyd.win32.exe" -OutFile "$HOME\\ttyd.exe"; Unblock-File "$HOME\\ttyd.exe"`,
-      "cmd-win-run": `& "$HOME\\ttyd.exe" -W -i 127.0.0.1 -p 7681 -w C:\\${credFlag} C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+      "cmd-win-run": `${psPrefix}.\\scripts\\install.ps1`,
       "cmd-mac-dl": "brew install ttyd",
-      "cmd-mac-run": `ttyd -W -i 127.0.0.1 -p 7681${credFlag} zsh -l`,
-      "cmd-lin-dl": "sudo apt-get update && sudo apt-get install -y ttyd",
-      "cmd-lin-run": `ttyd -W -i 127.0.0.1 -p 7681${credFlag} bash -l`,
+      "cmd-mac-run": `${shPrefix}SHELL_CMD=zsh sh ./scripts/install.sh`,
+      "cmd-lin-dl": "sudo apt-get update && sudo apt-get install -y ttyd python3",
+      "cmd-lin-run": `${shPrefix}SHELL_CMD=bash sh ./scripts/install.sh`,
       "cmd-rem-dl": `Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$HOME\\cloudflared.exe"`,
-      "cmd-rem-run": `& "$HOME\\cloudflared.exe" tunnel --url http://127.0.0.1:7681`,
+      "cmd-rem-run": `${psPrefix}.\\scripts\\install.ps1 -Tunnel`,
     };
     for (const [id, text] of Object.entries(cmds)) {
       const node = el(id);
@@ -618,6 +631,7 @@ function boot(M3X) {
     shadow.disconnect();
     state.wsUrl = "";
     state.authToken = "";
+    state.bridgeSecret = "";
     state.hostLabel = "";
     state.activePaneId = "";
     state.shellKind = "auto";
@@ -639,7 +653,8 @@ function boot(M3X) {
     }
     disconnectAll(false);
     const seq = connectSeq;
-    const authToken = encodeAuthToken(credential || "");
+    const rawSecret = (credential || "").trim();
+    const authToken = encodeAuthToken(rawSecret);
     let hostLabel = wsUrl;
     try {
       hostLabel = new URL(wsUrl).host || wsUrl;
@@ -648,14 +663,16 @@ function boot(M3X) {
     }
     state.wsUrl = wsUrl;
     state.authToken = authToken;
+    state.bridgeSecret = rawSecret;
     state.hostLabel = hostLabel;
     const initialKind = state.settings.defaultShell === "auto" ? "" : state.settings.defaultShell;
     try {
-      await shadow.connect(wsUrl, authToken, initialKind || undefined);
+      await shadow.connect(wsUrl, rawSecret, initialKind || undefined);
     } catch (err) {
       if (seq !== connectSeq) return false;
       state.wsUrl = "";
       state.authToken = "";
+      state.bridgeSecret = "";
       state.hostLabel = "";
       refreshBridgeUI();
       ctx.dashboardApi?.render();

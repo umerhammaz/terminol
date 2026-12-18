@@ -1,4 +1,6 @@
 export const TTYD_SUBPROTOCOL = "tty";
+export const AUTH_SUBPROTOCOL_PREFIX = "wt1";
+export const NONCE_PATH = "/wt-nonce";
 
 export const CMD_INPUT = 0x30;
 export const CMD_RESIZE = 0x31;
@@ -27,6 +29,12 @@ const decoder = new TextDecoder();
 const DEFAULT_RANDOM_BYTES = 16;
 const HEX_RADIX = 16;
 const HEX_BYTE_WIDTH = 2;
+const HTTP_OK = 200;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_TOO_MANY = 429;
+const LOOPBACK_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
 
 export function bytesToBase64(bytes) {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -63,12 +71,19 @@ export function randomHex(byteLength = DEFAULT_RANDOM_BYTES) {
   return hex.toUpperCase();
 }
 
-export function randomToken(byteLength = DEFAULT_RANDOM_BYTES) {
-  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+export function bytesToBase64Url(bytes) {
   return bytesToBase64(bytes)
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
+}
+
+export function randomToken(byteLength = DEFAULT_RANDOM_BYTES) {
+  return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
+}
+
+export function isLoopbackHost(hostname) {
+  return LOOPBACK_HOST_RE.test((hostname || "").trim());
 }
 
 export function normalizeTtydUrl(rawInput) {
@@ -84,6 +99,9 @@ export function normalizeTtydUrl(rawInput) {
   if (url.protocol !== "ws:" && url.protocol !== "wss:") {
     throw new Error("URL must use ws://, wss://, http://, or https://");
   }
+  if (url.protocol === "ws:" && !isLoopbackHost(url.hostname)) {
+    throw new Error("Use wss:// for non-loopback bridge endpoints");
+  }
   if (!url.pathname.endsWith("/ws")) {
     url.pathname = `${url.pathname.replace(/\/+$/, "")}/ws`;
   }
@@ -93,7 +111,93 @@ export function normalizeTtydUrl(rawInput) {
 export function encodeAuthToken(credential) {
   const trimmed = (credential || "").trim();
   if (!trimmed) return "";
-  return trimmed.includes(":") ? toBase64Utf8(trimmed) : trimmed;
+  return toBase64Utf8(trimmed.includes(":") ? trimmed : `wt:${trimmed}`);
+}
+
+export function toHttpNonceUrl(wsUrl) {
+  const url = new URL(wsUrl);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  url.pathname = url.pathname.replace(/\/ws$/, NONCE_PATH);
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+async function computeBridgeProof(secret, origin, path, nonce) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("WebCrypto unavailable — open WebTerm Studio over https:// or localhost");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const msg = encoder.encode(`${AUTH_SUBPROTOCOL_PREFIX}|${origin}|${path}|${nonce}`);
+  const sig = await crypto.subtle.sign("HMAC", key, msg);
+  return bytesToBase64Url(new Uint8Array(sig));
+}
+
+export async function prepareBridgeProtocols(wsUrl, rawSecret = "") {
+  const url = new URL(wsUrl);
+  if (url.protocol === "ws:" && !isLoopbackHost(url.hostname)) {
+    throw new Error("Use wss:// for non-loopback bridge endpoints");
+  }
+  const secret = (rawSecret || "").trim();
+  const nonceUrl = toHttpNonceUrl(wsUrl);
+  let res;
+  try {
+    res = await fetch(nonceUrl, {
+      method: "GET",
+      cache: "no-store",
+      credentials: "omit",
+      mode: "cors",
+    });
+  } catch {
+    throw new Error(
+      "Bridge unreachable — verify the bridge launcher is running, this origin is allowed, and Local Network Access is permitted",
+    );
+  }
+  if (res.status === HTTP_OK) {
+    if (!secret) {
+      throw new Error("Bridge requires a secret token — enter the token from the bridge launcher");
+    }
+    let body;
+    try {
+      body = await res.json();
+    } catch {
+      throw new Error("Invalid nonce response from bridge");
+    }
+    const nonce = typeof body?.nonce === "string" ? body.nonce.trim() : "";
+    if (!nonce) throw new Error("Bridge returned an empty authentication nonce");
+    const proof = await computeBridgeProof(secret, location.origin, url.pathname, nonce);
+    return [TTYD_SUBPROTOCOL, `${AUTH_SUBPROTOCOL_PREFIX}.${nonce}.${proof}`];
+  }
+  if (res.status === HTTP_UNAUTHORIZED) {
+    throw new Error(
+      "Bridge rejected handshake (HTTP 401) — start the bridge via scripts/install.ps1 or scripts/install.sh instead of raw ttyd -c",
+    );
+  }
+  if (res.status === HTTP_FORBIDDEN) {
+    throw new Error("Bridge rejected this app origin (HTTP 403) — add this origin to WT_ORIGIN");
+  }
+  if (res.status === HTTP_TOO_MANY) {
+    throw new Error("Too many failed bridge auth attempts (HTTP 429) — wait briefly and retry");
+  }
+  if (res.status === HTTP_NOT_FOUND) {
+    if (secret) {
+      throw new Error(
+        "Bridge Auth Gate not detected (/wt-nonce returned 404) — refusing to connect without authenticating your secret",
+      );
+    }
+    const httpOrigin = new URL(nonceUrl).origin;
+    if (!isLoopbackHost(url.hostname) && httpOrigin !== location.origin) {
+      throw new Error("Refusing unauthenticated cross-origin remote bridge connection");
+    }
+    return [TTYD_SUBPROTOCOL];
+  }
+  throw new Error(`Bridge pre-auth failed (HTTP ${res.status})`);
 }
 
 export function encodeInitFrame(authToken, columns, rows) {

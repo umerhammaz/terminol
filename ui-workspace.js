@@ -420,7 +420,7 @@ export function initWorkspace(ctx) {
                 return;
               }
               try {
-                tunnelMgr.start(tun, state.wsUrl, state.authToken);
+                tunnelMgr.start(tun, state.wsUrl, state.bridgeSecret);
               } catch (err) {
                 M3X.toast({ message: err.message || "Failed to start tunnel" });
                 return;
@@ -792,7 +792,7 @@ export function initWorkspace(ctx) {
         localPort: port,
         remoteHost: "127.0.0.1",
         remotePort: port,
-      }, state.wsUrl, state.authToken);
+      }, state.wsUrl, state.bridgeSecret);
     } catch (err) {
       M3X.toast({ message: err.message || "Failed to start preview tunnel" });
       return;
@@ -851,9 +851,9 @@ export function initWorkspace(ctx) {
       return;
     }
     const active = state.panes.get(state.activePaneId);
-    const pane = active?.ws.readyState === WebSocket.OPEN
+    const pane = active?.ws?.readyState === WebSocket.OPEN
       ? active
-      : [...state.panes.values()].find((p) => p.ws.readyState === WebSocket.OPEN);
+      : [...state.panes.values()].find((p) => p.ws?.readyState === WebSocket.OPEN);
     if (!pane) {
       M3X.toast({ message: "Open a live console pane first" });
       return;

@@ -1,7 +1,7 @@
 import {
-  CMD_INPUT, SRV_OUTPUT, SRV_SET_TITLE, TTYD_SUBPROTOCOL, base64ToBytes,
-  decodeServerFrame, decodeText, encodeCommand, encodeInitFrame,
-  fromBase64Utf8, randomHex, toBase64Utf8,
+  CMD_INPUT, SRV_OUTPUT, SRV_SET_TITLE, base64ToBytes,
+  decodeServerFrame, decodeText, encodeAuthToken, encodeCommand, encodeInitFrame,
+  fromBase64Utf8, prepareBridgeProtocols, randomHex, toBase64Utf8,
 } from "./protocol.js";
 import { detectShellKind, stripAnsi } from "./selftest.js";
 import {
@@ -305,6 +305,7 @@ export function createShadowClient() {
   let reconnectTimer = null;
   let explicitKind = false;
   let manualDisconnect = false;
+  let connectSeq = 0;
   let queue = Promise.resolve();
 
   const isConnected = () => Boolean(ws && ws.readyState === WebSocket.OPEN);
@@ -351,6 +352,7 @@ export function createShadowClient() {
   }
 
   function disconnect() {
+    connectSeq += 1;
     manualDisconnect = true;
     clearTimeout(bootTimer);
     clearTimeout(reconnectTimer);
@@ -367,7 +369,7 @@ export function createShadowClient() {
     closeSocket();
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      if (!manualDisconnect) connect(conn.wsUrl, conn.authToken, conn.shellKind || conn.initialKind).catch(() => {});
+      if (!manualDisconnect) connect(conn.wsUrl, conn.credential, conn.shellKind || conn.initialKind).catch(() => {});
     }, RECONNECT_DELAY_MS);
   }
 
@@ -417,15 +419,21 @@ export function createShadowClient() {
     if (fn) fn();
   }
 
-  function connect(wsUrl, authToken, initialKind) {
+  async function connect(wsUrl, credential, initialKind) {
     disconnect();
+    const seq = connectSeq;
     manualDisconnect = false;
     consecutiveTimeouts = 0;
     explicitKind = SHELL_KINDS.has(initialKind);
     shellKind = explicitKind ? initialKind : "unix";
-    lastConn = { wsUrl, authToken, initialKind, shellKind };
+    lastConn = { wsUrl, credential: credential || "", initialKind, shellKind };
+    const protocols = await prepareBridgeProtocols(wsUrl, credential || "");
+    if (seq !== connectSeq || manualDisconnect) {
+      throw new Error("Shadow shell disconnected");
+    }
+    const initToken = encodeAuthToken(credential || "");
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(wsUrl, [TTYD_SUBPROTOCOL]);
+      const socket = new WebSocket(wsUrl, protocols);
       socket.binaryType = "arraybuffer";
       ws = socket;
       resolveConnect = resolve;
@@ -435,7 +443,7 @@ export function createShadowClient() {
           socket.close();
           return;
         }
-        socket.send(encodeInitFrame(authToken || "", SHADOW_COLS, SHADOW_ROWS));
+        socket.send(encodeInitFrame(initToken, SHADOW_COLS, SHADOW_ROWS));
         bootTimer = setTimeout(() => finishConnect(socket), BOOT_SETTLE_MS);
         if (explicitKind) {
           resolveConnect = null;
@@ -455,7 +463,9 @@ export function createShadowClient() {
         }
       };
       socket.onerror = () => {
-        if (ws === socket) rejectPendingConnect(new Error("Shadow shell connection error"));
+        if (ws === socket) {
+          rejectPendingConnect(new Error("Shadow shell connection rejected — check bridge secret and origin"));
+        }
       };
       socket.onclose = () => {
         if (ws !== socket) return;
