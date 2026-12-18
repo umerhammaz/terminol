@@ -32,7 +32,6 @@ const ROUTE_TITLES = {
   keys: "SSH Keys",
 };
 
-const TTYD_VER = "1.7.3";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DEFAULT_SSH_PORT = 22;
 const TOKEN_BYTES = 16;
@@ -368,7 +367,10 @@ function boot(M3X) {
 
   function renderSetupCommands() {
     const token = state.setupToken;
-    const origin = /^https?:\/\//i.test(location.origin) ? location.origin : "";
+    const isHttp = /^https?:\/\//i.test(location.origin);
+    const origin = isHttp ? location.origin : "";
+    const psScriptUrl = isHttp ? new URL("./scripts/install.ps1", location.href).href : "";
+    const shScriptUrl = isHttp ? new URL("./scripts/install.sh", location.href).href : "";
     const psEnv = [];
     const shEnv = [];
     if (origin) {
@@ -381,15 +383,25 @@ function boot(M3X) {
     }
     const psPrefix = psEnv.length ? `${psEnv.join("; ")}; ` : "";
     const shPrefix = shEnv.length ? `${shEnv.join(" ")} ` : "";
+    const psDl = psScriptUrl
+      ? `Invoke-WebRequest "${psScriptUrl}" -OutFile "$HOME\\webterm-install.ps1"; Unblock-File "$HOME\\webterm-install.ps1"`
+      : "Run from the repository root containing .\\scripts\\install.ps1";
+    const psRun = psScriptUrl
+      ? `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\\webterm-install.ps1"`
+      : ".\\scripts\\install.ps1";
+    const shTarget = shScriptUrl ? `"$HOME/.webterm-install.sh"` : "./scripts/install.sh";
+    const shDl = shScriptUrl
+      ? `curl -fsSL "${shScriptUrl}" -o "$HOME/.webterm-install.sh"`
+      : "Run from the repository root containing ./scripts/install.sh";
     const cmds = {
-      "cmd-win-dl": `Invoke-WebRequest "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VER}/ttyd.win32.exe" -OutFile "$HOME\\ttyd.exe"; Unblock-File "$HOME\\ttyd.exe"`,
-      "cmd-win-run": `${psPrefix}.\\scripts\\install.ps1`,
-      "cmd-mac-dl": "brew install ttyd",
-      "cmd-mac-run": `${shPrefix}SHELL_CMD=zsh sh ./scripts/install.sh`,
-      "cmd-lin-dl": "sudo apt-get update && sudo apt-get install -y ttyd python3",
-      "cmd-lin-run": `${shPrefix}SHELL_CMD=bash sh ./scripts/install.sh`,
-      "cmd-rem-dl": `Invoke-WebRequest "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$HOME\\cloudflared.exe"`,
-      "cmd-rem-run": `${psPrefix}.\\scripts\\install.ps1 -Tunnel`,
+      "cmd-win-dl": psDl,
+      "cmd-win-run": `${psPrefix}${psRun}`,
+      "cmd-mac-dl": shDl,
+      "cmd-mac-run": `${shPrefix}SHELL_CMD=zsh sh ${shTarget}`,
+      "cmd-lin-dl": shScriptUrl ? `sudo apt-get update && sudo apt-get install -y curl python3 ttyd && ${shDl}` : shDl,
+      "cmd-lin-run": `${shPrefix}SHELL_CMD=bash sh ${shTarget}`,
+      "cmd-rem-dl": psDl,
+      "cmd-rem-run": `${psPrefix}${psRun} -Tunnel`,
     };
     for (const [id, text] of Object.entries(cmds)) {
       const node = el(id);
