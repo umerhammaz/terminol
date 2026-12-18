@@ -23,8 +23,7 @@ const ANSI_CYAN = "\x1b[36m";
 const ANSI_RESET = "\x1b[0m";
 
 const TRANSCRIPT_MAX_CHARS = 512 * 1024;
-const TUNNEL_READY_SETTLE_MS = 120;
-const TUNNEL_BOOT_FALLBACK_MS = 900;
+const TUNNEL_BOOT_DELAY_MS = 450;
 
 export const DEFAULT_SESSIONS = [
   { id: "loc-ps", folder: "Local", name: "PowerShell", protocol: "local", shell: "powershell" },
@@ -158,19 +157,12 @@ export function parseSshCommand(raw) {
 }
 
 export function makeSshAlias(name, host) {
-  const seed = `${name || ""}|${host || ""}`;
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const suffix = (hash >>> 0).toString(36).slice(0, 4).padStart(4, "0");
   const slug = (name || host || "server")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(0, 20);
-  return `wt-${slug || "server"}-${suffix}`;
+    .slice(0, 26);
+  return `wt-${slug || "server"}`;
 }
 
 export function isPrivateLanHost(rawHost) {
@@ -320,30 +312,20 @@ export function createTunnelManager(onChange) {
     active.set(tunnel.id, entry);
     onChange();
 
-    let launched = false;
-    let bootTimer = null;
-    const launchTunnel = () => {
-      if (launched || ws.readyState !== WebSocket.OPEN) return;
-      launched = true;
-      if (bootTimer) clearTimeout(bootTimer);
-      ws.send(encodeCommand(CMD_INPUT, `${cmd}\r`));
-      entry.status = "active";
-      onChange();
-    };
-
     ws.addEventListener("open", () => {
       ws.send(encodeInitFrame(authToken, 100, 24));
-      bootTimer = setTimeout(launchTunnel, TUNNEL_BOOT_FALLBACK_MS);
+      setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        ws.send(encodeCommand(CMD_INPUT, `${cmd}\r`));
+        entry.status = "active";
+        onChange();
+      }, TUNNEL_BOOT_DELAY_MS);
     });
 
     ws.addEventListener("message", (ev) => {
       if (!(ev.data instanceof ArrayBuffer)) return;
       const frame = decodeServerFrame(ev.data);
       if (frame?.cmd !== SRV_OUTPUT) return;
-      if (!launched) {
-        if (bootTimer) clearTimeout(bootTimer);
-        bootTimer = setTimeout(launchTunnel, TUNNEL_READY_SETTLE_MS);
-      }
       const line = stripAnsi(decodeText(frame.payload)).trim();
       if (line) {
         entry.lastLog = line.slice(-120);

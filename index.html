@@ -582,41 +582,13 @@
                     <button type="button" class="m3-chip m3-chip--assist" data-os-user="root"><span class="m3-chip__label">Root</span></button>
                   </div>
 
-                  <div id="pem-dropzone" class="term-pem-drop" tabindex="0" role="button" aria-label="Drop or select any SSH private key">
-                    <span id="pem-drop-label" class="m3-body-small">Drop any key (<code>.pem</code>, <code>.ppk</code>, <code>.key</code>, <code>.p12</code>, <code>.der</code>, <code>.ssh2</code>, <code>*-cert.pub</code>)</span>
+                  <div id="pem-dropzone" class="term-pem-drop" tabindex="0" role="button" aria-label="Drop or select .pem private key">
+                    <span id="pem-drop-label" class="m3-body-small">Drop <code>.pem</code> key here or click to pick (auto-locks permissions)</span>
                     <button type="button" id="pem-clear-btn" class="m3-button m3-button--text m3-button--xs" hidden>
                       <span class="m3-button__label">Clear</span>
                     </button>
                   </div>
-                  <input id="pem-file-input" type="file" accept=".pem,.key,.ppk,.p12,.pfx,.der,.p8,.ssh2,.pub,text/plain,*/*" hidden />
-
-                  <div class="m3-row m3-row--tight">
-                    <button type="button" id="key-paste-toggle-btn" class="m3-button m3-button--text m3-button--xs">
-                      <span class="m3-button__label">Paste Key</span>
-                    </button>
-                    <button type="button" id="key-local-scan-btn" class="m3-button m3-button--text m3-button--xs">
-                      <span class="m3-button__label">Use ~/.ssh Key</span>
-                    </button>
-                    <span id="cert-status-badge" class="m3-badge m3-badge--text m3-badge--tonal" hidden>Cert attached</span>
-                  </div>
-
-                  <div id="key-paste-wrap" class="m3-stack m3-stack--tight" hidden>
-                    <div class="m3-text-field m3-text-field--outlined m3-text-field--textarea" data-m3-text-field>
-                      <div class="m3-text-field__container">
-                        <div class="m3-text-field__field">
-                          <textarea class="m3-text-field__input term-editor" id="key-paste-area" rows="4" spellcheck="false" placeholder=" "></textarea>
-                          <label class="m3-text-field__label" for="key-paste-area">Paste private key or .ppk text</label>
-                        </div>
-                      </div>
-                    </div>
-                    <button type="button" id="key-paste-apply-btn" class="m3-button m3-button--tonal m3-button--xs">
-                      <span class="m3-button__label">Use Pasted Key</span>
-                    </button>
-                  </div>
-
-                  <div id="local-keys-wrap" class="m3-stack m3-stack--tight" hidden>
-                    <div id="local-keys-chips" class="term-chip-row" role="group" aria-label="Local ~/.ssh keys"></div>
-                  </div>
+                  <input id="pem-file-input" type="file" accept=".pem,.key,.ppk,text/plain" hidden />
                 </div>
               </div>
 
@@ -1078,27 +1050,6 @@
     <div class="m3-dialog__actions">
       <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Cancel</button>
       <button type="button" id="hostkey-trust-btn" class="m3-dialog__action m3-dialog__action--filled">Trust &amp; Re-Test</button>
-    </div>
-  </dialog>
-
-  <dialog id="keypass-dialog" class="m3-dialog" closedby="any" aria-labelledby="keypass-dialog-title">
-    <div class="m3-dialog__header">
-      <h2 id="keypass-dialog-title" class="m3-dialog__title">Unlock Encrypted Key</h2>
-    </div>
-    <form id="keypass-form" class="m3-dialog__content m3-stack m3-stack--tight">
-      <p id="keypass-desc" class="m3-body-small term-muted">Enter the passphrase to convert this key into OpenSSH format. It is kept in memory only.</p>
-      <div class="m3-text-field m3-text-field--outlined" data-m3-text-field>
-        <div class="m3-text-field__container">
-          <div class="m3-text-field__field">
-            <input class="m3-text-field__input" id="keypass-input" name="passphrase" type="password" autocomplete="off" required placeholder=" " />
-            <label class="m3-text-field__label" for="keypass-input">Key passphrase</label>
-          </div>
-        </div>
-      </div>
-    </form>
-    <div class="m3-dialog__actions">
-      <button type="button" class="m3-dialog__action" data-m3-dialog-close data-m3-dialog-value="cancel">Cancel</button>
-      <button type="submit" form="keypass-form" class="m3-dialog__action m3-dialog__action--filled">Unlock Key</button>
     </div>
   </dialog>
 

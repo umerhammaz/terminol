@@ -13,11 +13,9 @@ import { SAFE_HOST_RE, SAFE_USER_RE, isPrivateLanHost } from "./moba.js";
 
 const RPC_TIMEOUT_MS = 10000;
 const MAX_INLINE_FILE_BYTES = 512 * 1024;
-const MAX_PEM_BYTES = 64 * 1024;
+const MAX_PEM_BYTES = 32 * 1024;
 const UPLOAD_CHUNK_B64 = 6000;
-const READY_SETTLE_MS = 120;
-const READY_FALLBACK_MS = 1200;
-const RECONNECT_DELAY_MS = 1500;
+const BOOT_SETTLE_MS = 450;
 
 function toBase64Utf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -60,11 +58,6 @@ function runScript(kind, psScript, pyScript, envAssign = "") {
     const prefix = envAssign ? `${envAssign}; ` : "";
     return `${prefix}& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))))`;
   }
-  if (kind === "cmd") {
-    const body = envAssign ? `${envAssign}\n${psScript}` : psScript;
-    const b64 = toBase64Utf8(body);
-    return `powershell -NoP -C "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))))"`;
-  }
   const b64 = toBase64Utf8(pyScript);
   const prefix = envAssign ? `${envAssign} ` : "";
   return `${prefix}python3 -c "import base64;exec(base64.b64decode('${b64}').decode())"`;
@@ -82,25 +75,8 @@ export function createShadowClient() {
   let queue = Promise.resolve();
   let onChunk = null;
   let readyPromise = null;
-  let lastConn = null;
-  let reconnectTimer = null;
-  let pendingInteractive = 0;
-
-  function suppressHistory(sock) {
-    if (sock.readyState !== WebSocket.OPEN) return;
-    if (shellKind === "powershell") {
-      sock.send(encodeCommand(CMD_INPUT, "Set-PSReadLineOption -HistorySaveStyle SaveNothing -EA SilentlyContinue\r"));
-    } else if (shellKind === "unix") {
-      sock.send(encodeCommand(CMD_INPUT, "unset HISTFILE; set +o history 2>/dev/null\r"));
-    }
-  }
 
   function disconnect() {
-    lastConn = null;
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
     if (ws) {
       const prev = ws;
       ws = null;
@@ -114,33 +90,22 @@ export function createShadowClient() {
 
   function connect(wsUrl, authToken, initialKind) {
     disconnect();
-    lastConn = { wsUrl, authToken, initialKind };
     shellKind = initialKind || "powershell";
     const sock = new WebSocket(wsUrl, [TTYD_SUBPROTOCOL]);
     sock.binaryType = "arraybuffer";
     ws = sock;
 
-    let settled = false;
-    let settleTimer = null;
-    let finishReady = null;
-
     readyPromise = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Shadow socket timeout")), RPC_TIMEOUT_MS);
-      finishReady = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (settleTimer) clearTimeout(settleTimer);
-        suppressHistory(sock);
-        setTimeout(resolve, READY_SETTLE_MS);
-      };
       sock.addEventListener("open", () => {
         sock.send(encodeInitFrame(authToken, 160, 24));
-        settleTimer = setTimeout(finishReady, READY_FALLBACK_MS);
+        setTimeout(() => {
+          clearTimeout(timer);
+          resolve();
+        }, BOOT_SETTLE_MS);
       });
       sock.addEventListener("error", () => {
         clearTimeout(timer);
-        if (settleTimer) clearTimeout(settleTimer);
         reject(new Error("Shadow socket failed"));
       });
     });
@@ -154,34 +119,19 @@ export function createShadowClient() {
         if (title) shellKind = detectShellKind(title);
         return;
       }
-      if (frame.cmd === SRV_OUTPUT) {
-        if (!settled && finishReady) {
-          if (settleTimer) clearTimeout(settleTimer);
-          settleTimer = setTimeout(finishReady, READY_SETTLE_MS);
-        }
-        if (onChunk) onChunk(stripAnsi(decodeText(frame.payload)));
+      if (frame.cmd === SRV_OUTPUT && onChunk) {
+        onChunk(stripAnsi(decodeText(frame.payload)));
       }
     });
 
-    sock.addEventListener("close", (ev) => {
-      if (ws === sock) {
-        ws = null;
-        if (lastConn && ev.code !== 1000) {
-          const saved = lastConn;
-          reconnectTimer = setTimeout(() => {
-            if (lastConn === saved && !ws) {
-              connect(saved.wsUrl, saved.authToken, saved.initialKind).catch(() => {});
-            }
-          }, RECONNECT_DELAY_MS);
-        }
-      }
+    sock.addEventListener("close", () => {
+      if (ws === sock) ws = null;
     });
 
     return readyPromise;
   }
 
-  function runPayload(buildCmd, timeoutMs = RPC_TIMEOUT_MS, { background = false } = {}) {
-    if (!background) pendingInteractive++;
+  function runPayload(buildCmd, timeoutMs = RPC_TIMEOUT_MS) {
     const task = async () => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         if (readyPromise) await readyPromise;
@@ -217,9 +167,7 @@ export function createShadowClient() {
       });
     };
 
-    const next = queue.then(task, task).finally(() => {
-      if (!background) pendingInteractive = Math.max(0, pendingInteractive - 1);
-    });
+    const next = queue.then(task, task);
     queue = next.catch(() => {});
     return next;
   }
@@ -227,41 +175,33 @@ export function createShadowClient() {
   async function listDir(dirPath) {
     const target = (dirPath || "").trim();
     const raw = await runPayload((kind, s, e) => {
-      const ps =
-        `$p=(Resolve-Path -LiteralPath (${target ? psDecodeExpr(target) : "$HOME"})).Path;` +
-        `$items=@(Get-ChildItem -LiteralPath $p -Force -EA SilentlyContinue | Select-Object -First 250 @{N='name';E={$_.Name}},@{N='isDir';E={$_.PSIsContainer}},@{N='size';E={[int64]$_.Length}});` +
-        `$json=@{path=$p;entries=$items}|ConvertTo-Json -Compress -Depth 3;` +
-        `$b=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json));` +
-        `Write-Output ('${s}'+$b+'${e}')`;
+      if (kind === "powershell") {
+        const pathExpr = target ? psDecodeExpr(target) : "$HOME";
+        const script =
+          `$p=(Resolve-Path -LiteralPath (${pathExpr})).Path;` +
+          `$items=@(Get-ChildItem -LiteralPath $p -Force -EA SilentlyContinue | Select-Object -First 250 @{N='name';E={$_.Name}},@{N='isDir';E={$_.PSIsContainer}},@{N='size';E={[int64]$_.Length}});` +
+          `$json=@{path=$p;entries=$items}|ConvertTo-Json -Compress -Depth 3;` +
+          `$b=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json));` +
+          `Write-Output ('${s}'+$b+'${e}')`;
+        return `& { ${script} }`;
+      }
       const b64Path = toBase64Utf8(target || ".");
-      const py = `import os,json,base64\np=os.path.realpath(base64.b64decode('${b64Path}').decode())\ne=[{'name':x.name,'isDir':x.is_dir(),'size':0 if x.is_dir() else x.stat().st_size} for x in sorted(os.scandir(p),key=lambda y:(not y.is_dir(),y.name.lower()))[:250]]\nprint('${s}'+base64.b64encode(json.dumps({'path':p,'entries':e}).encode()).decode()+'${e}')`;
-      return runScript(kind, ps, py);
+      return `python3 -c "import os,json,base64;p=os.path.realpath(base64.b64decode('${b64Path}').decode());e=[{'name':x.name,'isDir':x.is_dir(),'size':0 if x.is_dir() else x.stat().st_size} for x in sorted(os.scandir(p),key=lambda y:(not y.is_dir(),y.name.lower()))[:250]];print('${s}'+base64.b64encode(json.dumps({'path':p,'entries':e}).encode()).decode()+'${e}')"`;
     });
     return JSON.parse(fromBase64Utf8(raw));
   }
 
-  async function readFileBase64(filePath) {
+  async function readFile(filePath) {
     const raw = await runPayload((kind, s, e) => {
-      const ps = `$f=Get-Item -LiteralPath (${psDecodeExpr(filePath)}); if($f.Length -gt ${MAX_INLINE_FILE_BYTES}){Write-Output ('${s}ERR:TOO_LARGE${e}')}else{$b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName));Write-Output ('${s}'+$b+'${e}')}`;
+      if (kind === "powershell") {
+        const pathExpr = psDecodeExpr(filePath);
+        return `& { $f=Get-Item -LiteralPath (${pathExpr}); if($f.Length -gt ${MAX_INLINE_FILE_BYTES}){Write-Output ('${s}ERR:TOO_LARGE${e}')}else{$b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName));Write-Output ('${s}'+$b+'${e}')} }`;
+      }
       const b64Path = toBase64Utf8(filePath);
-      const py = `import os,base64\np=base64.b64decode('${b64Path}').decode()\nprint('${s}'+('ERR:TOO_LARGE' if os.path.getsize(p)>${MAX_INLINE_FILE_BYTES} else base64.b64encode(open(p,'rb').read()).decode())+'${e}')`;
-      return runScript(kind, ps, py);
+      return `python3 -c "import os,base64;p=base64.b64decode('${b64Path}').decode();print('${s}'+('ERR:TOO_LARGE' if os.path.getsize(p)>${MAX_INLINE_FILE_BYTES} else base64.b64encode(open(p,'rb').read()).decode())+'${e}')"`;
     });
     if (raw === "ERR:TOO_LARGE") throw new Error("File exceeds 512 KB inline editor limit");
-    return raw;
-  }
-
-  async function readFile(filePath) {
-    return fromBase64Utf8(await readFileBase64(filePath));
-  }
-
-  async function deleteFile(filePath) {
-    await runPayload((kind, s, e) => {
-      const ps = `Remove-Item -LiteralPath (${psDecodeExpr(filePath)}) -Force; Write-Output ('${s}OK${e}')`;
-      const b64Path = toBase64Utf8(filePath);
-      const py = `import os,base64\nos.unlink(base64.b64decode('${b64Path}').decode())\nprint('${s}OK${e}')`;
-      return runScript(kind, ps, py);
-    });
+    return fromBase64Utf8(raw);
   }
 
   async function writeFileBase64(filePath, b64Content) {
@@ -273,12 +213,14 @@ export function createShadowClient() {
       const slice = cleanB64.slice(offset, offset + UPLOAD_CHUNK_B64);
       const append = offset > 0;
       await runPayload((kind, s, e) => {
-        const psMode = append ? "Append" : "Create";
-        const ps = `$fs=[IO.File]::Open((${psDecodeExpr(filePath)}),[IO.FileMode]::${psMode},[IO.FileAccess]::Write); try { $b=[Convert]::FromBase64String('${slice}'); $fs.Write($b,0,$b.Length) } finally { $fs.Dispose() }; Write-Output ('${s}OK${e}')`;
+        if (kind === "powershell") {
+          const pathExpr = psDecodeExpr(filePath);
+          const mode = append ? "Append" : "Create";
+          return `& { $fs=[IO.File]::Open((${pathExpr}),[IO.FileMode]::${mode},[IO.FileAccess]::Write); try { $b=[Convert]::FromBase64String('${slice}'); $fs.Write($b,0,$b.Length) } finally { $fs.Dispose() }; Write-Output ('${s}OK${e}') }`;
+        }
         const b64Path = toBase64Utf8(filePath);
-        const pyMode = append ? "ab" : "wb";
-        const py = `import base64\np=base64.b64decode('${b64Path}').decode()\nopen(p,'${pyMode}').write(base64.b64decode('${slice}'))\nprint('${s}OK${e}')`;
-        return runScript(kind, ps, py);
+        const mode = append ? "ab" : "wb";
+        return `python3 -c "import base64;p=base64.b64decode('${b64Path}').decode();open(p,'${mode}').write(base64.b64decode('${slice}'));print('${s}OK${e}')"`;
       });
     }
   }
@@ -291,53 +233,35 @@ export function createShadowClient() {
     const sshPrefix = buildSshPrefix(target, port);
     const b64Path = toBase64Utf8((dirPath || "").trim() || ".");
     const raw = await runPayload((_kind, s, e) => {
-      const sh = [
-        `P=$(printf '%s' '${b64Path}' | base64 -d)`,
-        `[ "$P" = "~" ] && P="$HOME"`,
-        `if command -v python3 >/dev/null 2>&1; then`,
-        `  python3 -c "import os,json,base64,sys;p=os.path.realpath(os.path.expanduser(sys.argv[1]));items=[{'name':x.name,'isDir':x.is_dir(),'size':0 if x.is_dir() else (x.stat().st_size if x.exists() else 0)} for x in sorted(os.scandir(p),key=lambda y:(not y.is_dir(),y.name.lower()))[:250]];print('${s}JSON:'+base64.b64encode(json.dumps({'path':p,'entries':items}).encode()).decode()+'${e}')" "$P"`,
-        `else`,
-        `  cd "$P" 2>/dev/null || cd "$HOME"`,
-        `  OUT=$(pwd; for f in .* *; do [ "$f" = "." ] || [ "$f" = ".." ] || [ ! -e "$f" ] && continue; if [ -d "$f" ]; then printf 'D\\t0\\t%s\\n' "$f"; else sz=$(wc -c < "$f" 2>/dev/null | tr -d ' '); printf 'F\\t%s\\t%s\\n' "\${sz:-0}" "$f"; fi; done | head -n 250)`,
-        `  B=$(printf '%s' "$OUT" | base64 | tr -d '\\n')`,
-        `  printf '${s}SH:%s${e}\\n' "$B"`,
-        `fi`,
+      const py = [
+        "import os,json,base64",
+        `p=os.path.realpath(os.path.expanduser(base64.b64decode('${b64Path}').decode()))`,
+        "items=[]",
+        "for x in sorted(os.scandir(p),key=lambda y:(not y.is_dir(),y.name.lower()))[:250]:",
+        " try: sz=0 if x.is_dir() else x.stat().st_size",
+        " except OSError: sz=0",
+        " items.append({'name':x.name,'isDir':x.is_dir(),'size':sz})",
+        `print('${s}'+base64.b64encode(json.dumps({'path':p,'entries':items}).encode()).decode()+'${e}')`,
       ].join("\n");
-      return `${sshPrefix} 'echo ${toBase64Utf8(sh)} | base64 -d | sh'`;
+      return buildRemotePyCmd(sshPrefix, py);
     }, 12000);
-    if (raw.startsWith("JSON:")) return JSON.parse(fromBase64Utf8(raw.slice(5)));
-    if (raw.startsWith("SH:")) {
-      const lines = fromBase64Utf8(raw.slice(3)).split("\n");
-      const path = lines.shift() || "/";
-      const entries = lines
-        .filter(Boolean)
-        .map((line) => {
-          const [kindChar, sz, ...rest] = line.split("\t");
-          return { name: rest.join("\t"), isDir: kindChar === "D", size: Number(sz) || 0 };
-        })
-        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-      return { path, entries };
-    }
     return JSON.parse(fromBase64Utf8(raw));
   }
 
-  async function readRemoteFileBase64(target, port, filePath) {
+  async function readRemoteFile(target, port, filePath) {
     const sshPrefix = buildSshPrefix(target, port);
     const b64Path = toBase64Utf8(filePath);
     const raw = await runPayload((_kind, s, e) => {
-      const sh = [
-        `P=$(printf '%s' '${b64Path}' | base64 -d)`,
-        `SZ=$(wc -c < "$P" 2>/dev/null | tr -d ' ')`,
-        `if [ "\${SZ:-0}" -gt ${MAX_INLINE_FILE_BYTES} ]; then printf '${s}ERR:TOO_LARGE${e}\\n'; else B=$(base64 < "$P" | tr -d '\\n'); printf '${s}%s${e}\\n' "$B"; fi`,
+      const py = [
+        "import os,base64",
+        `p=base64.b64decode('${b64Path}').decode()`,
+        `if os.path.getsize(p)>${MAX_INLINE_FILE_BYTES}: print('${s}ERR:TOO_LARGE${e}')`,
+        `else: print('${s}'+base64.b64encode(open(p,'rb').read()).decode()+'${e}')`,
       ].join("\n");
-      return `${sshPrefix} 'echo ${toBase64Utf8(sh)} | base64 -d | sh'`;
+      return buildRemotePyCmd(sshPrefix, py);
     }, 12000);
     if (raw === "ERR:TOO_LARGE") throw new Error("Remote file exceeds 512 KB inline editor limit");
-    return raw;
-  }
-
-  async function readRemoteFile(target, port, filePath) {
-    return fromBase64Utf8(await readRemoteFileBase64(target, port, filePath));
+    return fromBase64Utf8(raw);
   }
 
   async function writeRemoteFileBase64(target, port, filePath, b64Content) {
@@ -349,25 +273,17 @@ export function createShadowClient() {
     const cleanB64 = b64Content.replace(/[^A-Za-z0-9+/=]/g, "");
     for (let offset = 0; offset < cleanB64.length || offset === 0; offset += UPLOAD_CHUNK_B64) {
       const slice = cleanB64.slice(offset, offset + UPLOAD_CHUNK_B64);
-      const redir = offset > 0 ? ">>" : ">";
+      const mode = offset > 0 ? "ab" : "wb";
       await runPayload((_kind, s, e) => {
-        const sh = [
-          `P=$(printf '%s' '${b64Path}' | base64 -d)`,
-          `printf '%s' '${slice}' | base64 -d ${redir} "$P"`,
-          `printf '${s}OK${e}\\n'`,
+        const py = [
+          "import base64",
+          `p=base64.b64decode('${b64Path}').decode()`,
+          `open(p,'${mode}').write(base64.b64decode('${slice}'))`,
+          `print('${s}OK${e}')`,
         ].join("\n");
-        return `${sshPrefix} 'echo ${toBase64Utf8(sh)} | base64 -d | sh'`;
+        return buildRemotePyCmd(sshPrefix, py);
       }, 12000);
     }
-  }
-
-  async function deleteRemoteFile(target, port, filePath) {
-    const sshPrefix = buildSshPrefix(target, port);
-    const b64Path = toBase64Utf8(filePath);
-    await runPayload((_kind, s, e) => {
-      const sh = `P=$(printf '%s' '${b64Path}' | base64 -d); rm -f -- "$P"; printf '${s}OK${e}\\n'`;
-      return `${sshPrefix} 'echo ${toBase64Utf8(sh)} | base64 -d | sh'`;
-    }, 12000);
   }
 
   async function writeRemoteFileText(target, port, filePath, text) {
@@ -403,21 +319,8 @@ export function createShadowClient() {
     return fromBase64Utf8(raw).trim() || "(no output)";
   }
 
-  // Saves private key + optional cert to ~/.ssh/webterm-keys/, runs Tier-2 conversion if needed, locks ACLs, and updates ~/.ssh/config.
-  async function installSshKeyAndConfig({
-    alias,
-    host,
-    user,
-    port,
-    jump,
-    keyName,
-    keyBase64,
-    identityFile,
-    certName,
-    certBase64,
-    hostConvert,
-    passphrase,
-  }) {
+  // Saves .pem to ~/.ssh/webterm-keys/, locks OS permissions, and updates a managed ~/.ssh/config block.
+  async function installSshKeyAndConfig({ alias, host, user, port, jump, keyName, keyBase64, identityFile }) {
     if (!alias || !SAFE_USER_RE.test(alias)) throw new Error("Invalid SSH alias");
     if (!host || !SAFE_HOST_RE.test(host)) throw new Error("Invalid SSH host");
     if (user && !SAFE_USER_RE.test(user)) throw new Error("Invalid SSH username");
@@ -425,17 +328,12 @@ export function createShadowClient() {
     if (!Number.isInteger(numPort) || numPort < 1 || numPort > 65535) throw new Error("Invalid SSH port");
     if (jump && !/^[A-Za-z0-9._@:-]+$/.test(jump)) throw new Error("Invalid Jump Host");
 
-    const cleanName = (raw, fallback) =>
-      (raw || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "") || fallback;
-    const safeKeyName = keyName ? cleanName(keyName, `${alias}.pem`) : "";
-    const safeCertName = certName ? cleanName(certName, `${alias}-cert.pub`) : "";
+    const safeKeyName = keyName
+      ? keyName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "") || `${alias}.pem`
+      : "";
     const cleanKeyB64 = (keyBase64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
-    const cleanCertB64 = (certBase64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
-    const cleanPassB64 = passphrase ? toBase64Utf8(passphrase) : "";
-    if (cleanKeyB64.length > MAX_PEM_BYTES * 1.4) throw new Error("Key file exceeds 64 KB limit");
-    if (cleanCertB64.length > MAX_PEM_BYTES * 1.4) throw new Error("Certificate exceeds 64 KB limit");
+    if (cleanKeyB64.length > MAX_PEM_BYTES * 1.4) throw new Error("Key file exceeds 32 KB limit");
     const idFileB64 = identityFile ? toBase64Utf8(String(identityFile).replace(/[\r\n"]/g, "")) : "";
-    const convMode = hostConvert || "";
 
     const cfgLines = [`Host ${alias}`, `  HostName ${host}`];
     if (user) cfgLines.push(`  User ${user}`);
@@ -448,225 +346,67 @@ export function createShadowClient() {
     const cfgLinesJson = JSON.stringify(cfgLines);
 
     const raw = await runPayload((kind, s, e) => {
-      if (kind === "powershell" || kind === "cmd") {
+      if (kind === "powershell") {
         const ps = [
-          `try {`,
-          `  $sshDir = Join-Path $HOME '.ssh'`,
-          `  $keyDir = Join-Path $sshDir 'webterm-keys'`,
-          `  New-Item -ItemType Directory -Force -Path $keyDir | Out-Null`,
-          `  $lines = [Collections.Generic.List[string]]::new([string[]]@(${cfgLines.map((l) => `'${l}'`).join(",")}))`,
-          `  if ($env:WT_KEY -and '${safeKeyName}') {`,
-          `    $kp = Join-Path $keyDir '${safeKeyName}'`,
-          `    if (Test-Path $kp) { icacls $kp /grant "$($env:USERNAME):(F)" | Out-Null; Remove-Item -Force $kp }`,
-          `    $rawBytes = [Convert]::FromBase64String($env:WT_KEY)`,
-          `    $pass = if ($env:WT_PASS) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:WT_PASS)) } else { '' }`,
-          `    $mode = '${convMode}'`,
-          `    if ($mode -eq 'ssh2') {`,
-          `      $tmp = "$kp.src"`,
-          `      [IO.File]::WriteAllBytes($tmp, $rawBytes)`,
-          `      try { $pem = (& ssh-keygen -i -f $tmp 2>&1 | Out-String); if ($LASTEXITCODE -ne 0) { throw "ssh-keygen RFC4716 convert failed: $pem" }; [IO.File]::WriteAllText($kp, $pem, (New-Object Text.UTF8Encoding $false)) } finally { Remove-Item -Force $tmp -EA SilentlyContinue }`,
-          `    } elseif ($mode -eq 'pkcs12') {`,
-          `      $tmp = "$kp.p12"`,
-          `      [IO.File]::WriteAllBytes($tmp, $rawBytes)`,
-          `      try {`,
-          `        $ossl = (Get-Command openssl -EA SilentlyContinue).Source`,
-          `        if (-not $ossl) { $g = Join-Path $env:ProgramFiles 'Git\\usr\\bin\\openssl.exe'; if (Test-Path $g) { $ossl = $g } }`,
-          `        if ($ossl) {`,
-          `          $env:WT_P12 = $pass`,
-          `          & $ossl pkcs12 -in $tmp -nocerts -nodes -passin env:WT_P12 -out $kp 2>$null`,
-          `          $env:WT_P12 = ''`,
-          `          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $kp)) { throw 'Incorrect .p12/.pfx passphrase or unsupported legacy cipher' }`,
-          `        } else { throw 'OpenSSL not found — install Git for Windows or OpenSSL to convert .p12/.pfx bundles' }`,
-          `      } finally { Remove-Item -Force $tmp -EA SilentlyContinue }`,
-          `    } elseif ($mode -eq 'ppk-v3-enc') {`,
-          `      $tmp = "$kp.ppk"`,
-          `      [IO.File]::WriteAllBytes($tmp, $rawBytes)`,
-          `      try {`,
-          `        $pg = (Get-Command puttygen -EA SilentlyContinue).Source`,
-          `        if ($pg) {`,
-          `          $pf = "$kp.pw"; [IO.File]::WriteAllText($pf, $pass, (New-Object Text.UTF8Encoding $false))`,
-          `          try { & $pg $tmp -O private-openssh -o $kp --old-passphrase $pf 2>$null } finally { Remove-Item -Force $pf -EA SilentlyContinue }`,
-          `          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $kp)) { throw 'puttygen rejected the .ppk v3 passphrase' }`,
-          `        } else { throw 'Encrypted .ppk v3 (Argon2id) needs puttygen on host — install PuTTY CLI or export OpenSSH key in PuTTYgen' }`,
-          `      } finally { Remove-Item -Force $tmp -EA SilentlyContinue }`,
-          `    } else {`,
-          `      [IO.File]::WriteAllBytes($kp, $rawBytes)`,
-          `    }`,
-          `    icacls $kp /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null`,
-          `    $lines.Add('  IdentityFile "' + $kp + '"')`,
-          `  } elseif ('${idFileB64}') {`,
-          `    $idp = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${idFileB64}'))`,
-          `    $lines.Add('  IdentityFile "' + $idp + '"')`,
-          `  }`,
-          `  if ($env:WT_CERT -and '${safeCertName}') {`,
-          `    $cp = Join-Path $keyDir '${safeCertName}'`,
-          `    [IO.File]::WriteAllBytes($cp, [Convert]::FromBase64String($env:WT_CERT))`,
-          `    $lines.Add('  CertificateFile "' + $cp + '"')`,
-          `  }`,
-          `  $cfg = Join-Path $sshDir 'config'`,
-          `  $existing = if (Test-Path $cfg) { [IO.File]::ReadAllText($cfg) } else { '' }`,
-          `  $pat = '(?ms)\\r?\\n?${startTag}.*?${endTag}\\r?\\n?'`,
-          `  $cleaned = [Regex]::Replace($existing, $pat, '').TrimEnd()`,
-          `  $block = "${startTag}\`n" + ($lines -join "\`n") + "\`n${endTag}\`n"`,
-          `  $out = if ($cleaned) { $cleaned + "\`n\`n" + $block } else { $block }`,
-          `  [IO.File]::WriteAllText($cfg, $out, (New-Object Text.UTF8Encoding $false))`,
-          `  Write-Output ('${s}OK${e}')`,
-          `} catch {`,
-          `  $em = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Exception.Message))`,
-          `  Write-Output ('${s}ERR:' + $em + '${e}')`,
-          `} finally { $env:WT_KEY = ''; $env:WT_CERT = ''; $env:WT_PASS = '' }`,
+          `$sshDir = Join-Path $HOME '.ssh'`,
+          `$keyDir = Join-Path $sshDir 'webterm-keys'`,
+          `New-Item -ItemType Directory -Force -Path $keyDir | Out-Null`,
+          `$lines = [Collections.Generic.List[string]]::new([string[]]@(${cfgLines.map((l) => `'${l}'`).join(",")}))`,
+          `if ($env:WT_KEY -and '${safeKeyName}') {`,
+          `  $kp = Join-Path $keyDir '${safeKeyName}'`,
+          `  if (Test-Path $kp) { icacls $kp /grant "$($env:USERNAME):(F)" | Out-Null; Remove-Item -Force $kp }`,
+          `  [IO.File]::WriteAllBytes($kp, [Convert]::FromBase64String($env:WT_KEY))`,
+          `  icacls $kp /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null`,
+          `  $lines.Add('  IdentityFile "' + $kp + '"')`,
+          `} elseif ('${idFileB64}') {`,
+          `  $idp = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${idFileB64}'))`,
+          `  $lines.Add('  IdentityFile "' + $idp + '"')`,
+          `}`,
+          `$cfg = Join-Path $sshDir 'config'`,
+          `$existing = if (Test-Path $cfg) { [IO.File]::ReadAllText($cfg) } else { '' }`,
+          `$pat = '(?ms)\\r?\\n?${startTag}.*?${endTag}\\r?\\n?'`,
+          `$cleaned = [Regex]::Replace($existing, $pat, '').TrimEnd()`,
+          `$block = "${startTag}\`n" + ($lines -join "\`n") + "\`n${endTag}\`n"`,
+          `$out = if ($cleaned) { $cleaned + "\`n\`n" + $block } else { $block }`,
+          `[IO.File]::WriteAllText($cfg, $out, (New-Object Text.UTF8Encoding $false))`,
+          `$env:WT_KEY = ''`,
+          `Write-Output ('${s}OK${e}')`,
         ].join("\n");
-        const env = `$env:WT_KEY='${cleanKeyB64}'; $env:WT_CERT='${cleanCertB64}'; $env:WT_PASS='${cleanPassB64}'`;
-        return runScript(kind, ps, "", env);
+        return runScript(kind, ps, "", `$env:WT_KEY='${cleanKeyB64}'`);
       }
 
       const py = [
-        "import os, re, json, base64, shutil, subprocess, tempfile",
-        "try:",
-        "  ssh_dir = os.path.expanduser('~/.ssh')",
-        "  key_dir = os.path.join(ssh_dir, 'webterm-keys')",
-        "  os.makedirs(key_dir, mode=0o700, exist_ok=True)",
-        `  lines = json.loads(${JSON.stringify(cfgLinesJson)})`,
-        "  k = os.environ.get('WT_KEY', '')",
-        "  c = os.environ.get('WT_CERT', '')",
-        "  pw_b64 = os.environ.get('WT_PASS', '')",
-        "  pw = base64.b64decode(pw_b64).decode() if pw_b64 else ''",
-        `  kname = ${JSON.stringify(safeKeyName)}`,
-        `  cname = ${JSON.stringify(safeCertName)}`,
-        `  id_b64 = ${JSON.stringify(idFileB64)}`,
-        `  mode = ${JSON.stringify(convMode)}`,
-        "  if k and kname:",
-        "    kp = os.path.join(key_dir, kname)",
-        "    if os.path.exists(kp): os.chmod(kp, 0o600); os.unlink(kp)",
-        "    raw_bytes = base64.b64decode(k)",
-        "    if mode == 'ssh2':",
-        "      with tempfile.NamedTemporaryFile(delete=False) as tf: tf.write(raw_bytes); tmp = tf.name",
-        "      try:",
-        "        r = subprocess.run(['ssh-keygen', '-i', '-f', tmp], capture_output=True, text=True)",
-        "        if r.returncode != 0: raise RuntimeError(r.stderr.strip() or 'ssh-keygen convert failed')",
-        "        with open(kp, 'w', encoding='utf-8') as f: f.write(r.stdout)",
-        "      finally: os.unlink(tmp)",
-        "    elif mode == 'pkcs12':",
-        "      ossl = shutil.which('openssl')",
-        "      if not ossl: raise RuntimeError('OpenSSL not installed on host to convert .p12/.pfx')",
-        "      with tempfile.NamedTemporaryFile(delete=False) as tf: tf.write(raw_bytes); tmp = tf.name",
-        "      try:",
-        "        env = dict(os.environ, WT_P12=pw)",
-        "        r = subprocess.run([ossl, 'pkcs12', '-in', tmp, '-nocerts', '-nodes', '-passin', 'env:WT_P12', '-out', kp], capture_output=True, text=True, env=env)",
-        "        if r.returncode != 0: raise RuntimeError('Incorrect .p12/.pfx passphrase or legacy cipher')",
-        "      finally: os.unlink(tmp)",
-        "    elif mode == 'ppk-v3-enc':",
-        "      pg = shutil.which('puttygen')",
-        "      if not pg: raise RuntimeError('Encrypted .ppk v3 (Argon2id) requires puttygen (install putty-tools / brew install putty)')",
-        "      with tempfile.NamedTemporaryFile(delete=False) as tf: tf.write(raw_bytes); tmp = tf.name",
-        "      with tempfile.NamedTemporaryFile(mode='w', delete=False) as pf: pf.write(pw); pfn = pf.name",
-        "      try:",
-        "        r = subprocess.run([pg, tmp, '-O', 'private-openssh', '-o', kp, '--old-passphrase', pfn], capture_output=True, text=True)",
-        "        if r.returncode != 0: raise RuntimeError('puttygen rejected .ppk v3 passphrase')",
-        "      finally: os.unlink(tmp); os.unlink(pfn)",
-        "    else:",
-        "      with open(kp, 'wb') as f: f.write(raw_bytes)",
-        "    os.chmod(kp, 0o400)",
-        "    lines.append('  IdentityFile \"' + kp + '\"')",
-        "  elif id_b64:",
-        "    lines.append('  IdentityFile \"' + base64.b64decode(id_b64).decode() + '\"')",
-        "  if c and cname:",
-        "    cp = os.path.join(key_dir, cname)",
-        "    with open(cp, 'wb') as f: f.write(base64.b64decode(c))",
-        "    os.chmod(cp, 0o644)",
-        "    lines.append('  CertificateFile \"' + cp + '\"')",
-        "  cfg = os.path.join(ssh_dir, 'config')",
-        "  existing = open(cfg, 'r', encoding='utf-8').read() if os.path.exists(cfg) else ''",
-        `  pat = re.compile(r'\\r?\\n?${startTag}.*?${endTag}\\r?\\n?', re.S)`,
-        "  cleaned = pat.sub('', existing).rstrip()",
-        `  block = '${startTag}\\n' + '\\n'.join(lines) + '\\n${endTag}\\n'`,
-        "  out = (cleaned + '\\n\\n' + block) if cleaned else block",
-        "  with open(cfg, 'w', encoding='utf-8') as f: f.write(out)",
-        "  os.chmod(cfg, 0o600)",
-        `  print('${s}OK${e}')`,
-        "except Exception as ex:",
-        `  print('${s}ERR:' + base64.b64encode(str(ex).encode()).decode() + '${e}')`,
-      ].join("\n");
-      return runScript(kind, "", py, `WT_KEY='${cleanKeyB64}' WT_CERT='${cleanCertB64}' WT_PASS='${cleanPassB64}'`);
-    }, 15000);
-
-    if (raw.startsWith("ERR:")) throw new Error(fromBase64Utf8(raw.slice(4)));
-    if (raw !== "OK") throw new Error("Failed to configure SSH key on host");
-    return { alias };
-  }
-
-  async function removeSshKeyAndConfig(alias, keyName = "", certName = "") {
-    if (!alias || !SAFE_USER_RE.test(alias)) return;
-    const startTag = `# >>> webterm:${alias}`;
-    const endTag = `# <<< webterm:${alias}`;
-    const safeKey = (keyName || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "");
-    const safeCert = (certName || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "");
-    await runPayload((kind, s, e) => {
-      const ps = [
-        `$sshDir = Join-Path $HOME '.ssh'`,
-        `$keyDir = Join-Path $sshDir 'webterm-keys'`,
-        `$cfg = Join-Path $sshDir 'config'`,
-        `if (Test-Path $cfg) {`,
-        `  $existing = [IO.File]::ReadAllText($cfg)`,
-        `  $pat = '(?ms)\\r?\\n?${startTag}.*?${endTag}\\r?\\n?'`,
-        `  $cleaned = [Regex]::Replace($existing, $pat, '').Trim()`,
-        `  [IO.File]::WriteAllText($cfg, $(if ($cleaned) { $cleaned + "\`n" } else { '' }), (New-Object Text.UTF8Encoding $false))`,
-        `}`,
-        `foreach ($fn in @('${safeKey}','${safeCert}')) {`,
-        `  if ($fn) { $p = Join-Path $keyDir $fn; if (Test-Path $p) { icacls $p /grant "$($env:USERNAME):(F)" | Out-Null; Remove-Item -Force $p -EA SilentlyContinue } }`,
-        `}`,
-        `Write-Output ('${s}OK${e}')`,
-      ].join("\n");
-      const py = [
-        "import os, re",
+        "import os, re, json, base64",
         "ssh_dir = os.path.expanduser('~/.ssh')",
         "key_dir = os.path.join(ssh_dir, 'webterm-keys')",
+        "os.makedirs(key_dir, mode=0o700, exist_ok=True)",
+        `lines = json.loads(${JSON.stringify(cfgLinesJson)})`,
+        "k = os.environ.get('WT_KEY', '')",
+        `kname = ${JSON.stringify(safeKeyName)}`,
+        `id_b64 = ${JSON.stringify(idFileB64)}`,
+        "if k and kname:",
+        "  kp = os.path.join(key_dir, kname)",
+        "  if os.path.exists(kp): os.chmod(kp, 0o600); os.unlink(kp)",
+        "  with open(kp, 'wb') as f: f.write(base64.b64decode(k))",
+        "  os.chmod(kp, 0o400)",
+        "  lines.append('  IdentityFile \"' + kp + '\"')",
+        "elif id_b64:",
+        "  lines.append('  IdentityFile \"' + base64.b64decode(id_b64).decode() + '\"')",
         "cfg = os.path.join(ssh_dir, 'config')",
-        "if os.path.exists(cfg):",
-        "  existing = open(cfg, 'r', encoding='utf-8').read()",
-        `  cleaned = re.sub(r'\\r?\\n?${startTag}.*?${endTag}\\r?\\n?', '', existing, flags=re.S).strip()`,
-        "  with open(cfg, 'w', encoding='utf-8') as f: f.write((cleaned + '\\n') if cleaned else '')",
-        `for fn in (${JSON.stringify(safeKey)}, ${JSON.stringify(safeCert)}):`,
-        "  if fn:",
-        "    p = os.path.join(key_dir, fn)",
-        "    if os.path.exists(p): os.chmod(p, 0o600); os.unlink(p)",
+        "existing = open(cfg, 'r', encoding='utf-8').read() if os.path.exists(cfg) else ''",
+        `pat = re.compile(r'\\r?\\n?${startTag}.*?${endTag}\\r?\\n?', re.S)`,
+        "cleaned = pat.sub('', existing).rstrip()",
+        `block = '${startTag}\\n' + '\\n'.join(lines) + '\\n${endTag}\\n'`,
+        "out = (cleaned + '\\n\\n' + block) if cleaned else block",
+        "with open(cfg, 'w', encoding='utf-8') as f: f.write(out)",
+        "os.chmod(cfg, 0o600)",
         `print('${s}OK${e}')`,
       ].join("\n");
-      return runScript(kind, ps, py);
-    });
-  }
+      return runScript(kind, "", py, `WT_KEY='${cleanKeyB64}'`);
+    }, 12000);
 
-  // Scans ~/.ssh filenames only so existing local keys can be referenced without reading private bytes.
-  async function listLocalKeys() {
-    const raw = await runPayload((kind, s, e) => {
-      const ps = [
-        `$d = Join-Path $HOME '.ssh'`,
-        `$skip = @('config','known_hosts','known_hosts.old','authorized_keys','authorized_keys2','environment')`,
-        `$out = [Collections.Generic.List[object]]::new()`,
-        `if (Test-Path $d) {`,
-        `  foreach ($f in Get-ChildItem -LiteralPath $d -File -EA SilentlyContinue) {`,
-        `    if ($f.Name.EndsWith('.pub') -or $skip -contains $f.Name.ToLower()) { continue }`,
-        `    $out.Add(@{ name = $f.Name; path = $f.FullName })`,
-        `  }`,
-        `}`,
-        `$b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject @($out) -Compress)))`,
-        `Write-Output ('${s}' + $b + '${e}')`,
-      ].join("\n");
-      const py = [
-        "import os, json, base64",
-        "d = os.path.expanduser('~/.ssh')",
-        "skip = {'config','known_hosts','known_hosts.old','authorized_keys','authorized_keys2','environment'}",
-        "out = []",
-        "if os.path.isdir(d):",
-        "  for nm in sorted(os.listdir(d)):",
-        "    fp = os.path.join(d, nm)",
-        "    if os.path.isfile(fp) and not nm.endswith('.pub') and nm.lower() not in skip:",
-        "      out.append({'name': nm, 'path': fp})",
-        `print('${s}' + base64.b64encode(json.dumps(out).encode()).decode() + '${e}')`,
-      ].join("\n");
-      return runScript(kind, ps, py);
-    });
-    return JSON.parse(fromBase64Utf8(raw));
+    if (raw !== "OK") throw new Error("Failed to configure SSH key on host");
+    return { alias };
   }
 
   // Ensures a local Ed25519 keypair exists on the host OS without exposing the private key to the browser.
@@ -761,9 +501,9 @@ export function createShadowClient() {
     const portArg = !alias && numPort !== 22 ? ` -p ${numPort}` : "";
 
     const raw = await runPayload((kind, s, e) => {
-      if (kind === "powershell" || kind === "cmd") {
+      if (kind === "powershell") {
         const ps = [
-          `$res = @{ ok = $false; code = 'UNKNOWN'; detail = ''; ip = ''; fp = ''; keyLine = ''; keyPath = ''; isLan = ${isLan ? "$true" : "$false"} }`,
+          `$res = @{ ok = $false; code = 'UNKNOWN'; detail = ''; ip = ''; fp = ''; keyLine = ''; isLan = ${isLan ? "$true" : "$false"} }`,
           `if ('${checkHost}') {`,
           `  $c = New-Object Net.Sockets.TcpClient`,
           `  $ar = $c.BeginConnect('${checkHost}', ${numPort}, $null, $null)`,
@@ -794,22 +534,7 @@ export function createShadowClient() {
           `      $res.fp = ($kl | & ssh-keygen -lf - 2>$null | Out-String).Trim()`,
           `    }`,
           `  }`,
-          `} elseif ($out -match 'Permission denied') {`,
-          `  $res.code = 'AUTH_DENIED'`,
-          `  $gLines = (& ssh -G${portArg} ${target} 2>$null) | Where-Object { $_ -like 'identityfile *' }`,
-          `  foreach ($gl in $gLines) {`,
-          `    $ipth = ($gl -replace '^identityfile\\s+','').Trim().Replace('~', $HOME)`,
-          `    if (Test-Path $ipth) {`,
-          `      $txt = [IO.File]::ReadAllText($ipth)`,
-          `      $isEnc = ($txt -match 'ENCRYPTED')`,
-          `      if (-not $isEnc -and $txt -match 'BEGIN OPENSSH PRIVATE KEY') {`,
-          `        $b64 = ($txt -split '\\r?\\n' | Where-Object { $_ -and $_ -notmatch '^---' }) -join ''`,
-          `        try { $rawk = [Convert]::FromBase64String($b64); $clen = ([int]$rawk[15] -shl 24) -bor ([int]$rawk[16] -shl 16) -bor ([int]$rawk[17] -shl 8) -bor [int]$rawk[18]; $ciph = [Text.Encoding]::ASCII.GetString($rawk, 19, $clen); if ($ciph -ne 'none') { $isEnc = $true } } catch {}`,
-          `      }`,
-          `      if ($isEnc) { $res.code = 'KEY_LOCKED'; $res.keyPath = $ipth; break }`,
-          `    }`,
-          `  }`,
-          `}`,
+          `} elseif ($out -match 'Permission denied') { $res.code = 'AUTH_DENIED' }`,
           `elseif ($out -match 'timed out|refused|resolve') { $res.code = 'NET_ERR' }`,
           `$res.detail = ($out -replace '[\\r\\n]+', ' ').Trim()`,
           `$b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($res | ConvertTo-Json -Compress)))`,
@@ -819,9 +544,9 @@ export function createShadowClient() {
       }
 
       const py = [
-        "import os, socket, subprocess, json, base64, urllib.request",
+        "import socket, subprocess, json, base64, urllib.request",
         `is_lan = ${isLan ? "True" : "False"}`,
-        "res = {'ok': False, 'code': 'UNKNOWN', 'detail': '', 'ip': '', 'fp': '', 'keyLine': '', 'keyPath': '', 'isLan': is_lan}",
+        "res = {'ok': False, 'code': 'UNKNOWN', 'detail': '', 'ip': '', 'fp': '', 'keyLine': '', 'isLan': is_lan}",
         `ch = ${JSON.stringify(checkHost)}`,
         `port = ${numPort}`,
         "if ch:",
@@ -851,22 +576,7 @@ export function createShadowClient() {
         "      res['keyLine'] = kl",
         "      kg = subprocess.run(['ssh-keygen', '-lf', '-'], input=kl, capture_output=True, text=True)",
         "      res['fp'] = kg.stdout.strip()",
-        "elif 'Permission denied' in out:",
-        "  res['code'] = 'AUTH_DENIED'",
-        "  gl = subprocess.run(['ssh', '-G'] + (['-p', str(port)] if " + (!alias && numPort !== 22 ? "True" : "False") + " else []) + [" + JSON.stringify(target) + "], capture_output=True, text=True).stdout",
-        "  for line in gl.splitlines():",
-        "    if line.startswith('identityfile '):",
-        "      ipth = os.path.expanduser(line.split(' ', 1)[1].strip())",
-        "      if os.path.isfile(ipth):",
-        "        txt = open(ipth, 'r', encoding='utf-8', errors='ignore').read()",
-        "        is_enc = 'ENCRYPTED' in txt",
-        "        if not is_enc and 'BEGIN OPENSSH PRIVATE KEY' in txt:",
-        "          try:",
-        "            body = ''.join(l for l in txt.splitlines() if l and not l.startswith('---'))",
-        "            rk = base64.b64decode(body); cl = int.from_bytes(rk[15:19], 'big')",
-        "            if rk[19:19+cl] != b'none': is_enc = True",
-        "          except Exception: pass",
-        "        if is_enc: res['code'] = 'KEY_LOCKED'; res['keyPath'] = ipth; break",
+        "elif 'Permission denied' in out: res['code'] = 'AUTH_DENIED'",
         "elif any(w in out.lower() for w in ('timed out', 'refused', 'resolve')): res['code'] = 'NET_ERR'",
         "res['detail'] = ' '.join(out.split())[:220]",
         `print('${s}' + base64.b64encode(json.dumps(res).encode()).decode() + '${e}')`,
@@ -906,20 +616,12 @@ export function createShadowClient() {
   }
 
   async function probeTelemetry() {
-    if (pendingInteractive > 0) return null;
     const raw = await runPayload((kind, s, e) => {
-      if (kind === "powershell" || kind === "cmd") {
-        const ps =
-          `$c=[int]((Get-CimInstance Win32_Processor -Property LoadPercentage | Measure-Object LoadPercentage -Average).Average);` +
-          `$o=Get-CimInstance Win32_OperatingSystem -Property TotalVisibleMemorySize,FreePhysicalMemory;` +
-          `$r=[math]::Round((($o.TotalVisibleMemorySize-$o.FreePhysicalMemory)/$o.TotalVisibleMemorySize)*100);` +
-          `$d=[IO.DriveInfo]::new('C');` +
-          `$dp=[math]::Round((($d.TotalSize-$d.AvailableFreeSpace)/$d.TotalSize)*100);` +
-          `Write-Output ('${s}'+$c+','+$r+','+$dp+'${e}')`;
-        return runScript(kind, ps, "");
+      if (kind === "powershell") {
+        return `& { $c=(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average; $o=Get-CimInstance Win32_OperatingSystem; $r=[math]::Round((($o.TotalVisibleMemorySize-$o.FreePhysicalMemory)/$o.TotalVisibleMemorySize)*100); $d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"; $dp=if($d){[math]::Round((($d.Size-$d.FreeSpace)/$d.Size)*100)}else{0}; Write-Output ('${s}'+[int]$c+','+$r+','+$dp+'${e}') }`;
       }
-      return `sh -c "if [ -r /proc/stat ]; then c=$(awk '/^cpu /{print int(($2+$4)*100/($2+$4+$5+1))}' /proc/stat); r=$(free 2>/dev/null | awk '/Mem:/{print int($3*100/$2)}' || echo 0); else c=$(ps -A -o %cpu | awk '{s+=$1} END {print int(s)}'); r=$(vm_stat 2>/dev/null | awk '/Pages active|Pages wired/{gsub(/\\./,\"\",$NF);u+=$NF} /Pages free/{gsub(/\\./,\"\",$NF);f+=$NF} END {t=u+f; print t>0 ? int(u*100/t) : 0}'); fi; d=$(df -P / | awk 'NR==2{gsub(/%/,\"\");print $5}'); printf '${s}%s,%s,%s${e}\\n' \"\${c:-0}\" \"\${r:-0}\" \"\${d:-0}\""`;
-    }, 5000, { background: true });
+      return `sh -c "c=$(awk '/^cpu /{print int(($2+$4)*100/($2+$4+$5+1))}' /proc/stat 2>/dev/null || echo 0); r=$(free 2>/dev/null | awk '/Mem:/{print int($3*100/$2)}' || echo 0); d=$(df -P / | awk 'NR==2{gsub(/%/,\"\");print $5}'); printf '${s}%s,%s,%s${e}\\n' \"$c\" \"$r\" \"$d\""`;
+    }, 5000);
     const [cpu, ram, disk] = raw.split(",").map((n) => Math.max(0, Math.min(100, Number(n) || 0)));
     return { cpu, ram, disk };
   }
@@ -929,19 +631,13 @@ export function createShadowClient() {
     disconnect,
     listDir,
     readFile,
-    readFileBase64,
     writeFileText,
     writeFileBase64,
-    deleteFile,
     listRemoteDir,
     readRemoteFile,
-    readRemoteFileBase64,
     writeRemoteFileText,
     writeRemoteFileBase64,
-    deleteRemoteFile,
     installSshKeyAndConfig,
-    removeSshKeyAndConfig,
-    listLocalKeys,
     ensureLocalEd25519Key,
     discoverLocalVms,
     diagnoseSsh,
