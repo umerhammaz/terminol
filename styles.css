@@ -308,9 +308,9 @@ section[data-route][hidden] {
   overflow: auto;
 }
 
-.term-dialog-wide {
-  inline-size: min(94dvw, var(--term-dialog-wide-max));
-  max-inline-size: var(--term-dialog-wide-max);
+dialog.m3-dialog.term-dialog-wide {
+  --m3-dialog-width: var(--term-dialog-wide-max);
+  max-inline-size: min(var(--term-dialog-wide-max), calc(100dvw - var(--md-sys-spacing-8)));
 }
 
 .term-port-field {
@@ -461,7 +461,7 @@ body {
 }
 
 .m3-shell__main > .m3-app-bar {
-  --m3-app-bar-bg: var(--md-sys-color-surface-container-low);
+  --m3-app-bar-bg: var(--md-sys-material-chrome-bg);
   border-block-end: 1px solid var(--md-sys-color-outline-variant);
   padding-inline: var(--md-sys-spacing-4);
 }
@@ -525,22 +525,63 @@ body {
   padding-inline: 0;
 }
 
-/* Match floating outlined label notch and tab bar to elevated overlay/pane surfaces. */
-dialog.m3-dialog {
+dialog.m3-dialog .m3-tabs__panels {
+  padding-block: var(--md-sys-spacing-4) 0;
+}
+
+.m3-dialog--scrollable .m3-dialog__content:has(> .m3-tabs:first-child) {
+  margin-block-start: var(--md-sys-spacing-2);
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+dialog.m3-dialog:has(> .m3-dialog__content > .m3-tabs:first-child) > .m3-dialog__header::after {
+  display: none;
+}
+
+.m3-dialog--scrollable .m3-dialog__content:has(> .m3-tabs:last-child) {
+  padding-block-end: 0;
+}
+
+dialog.m3-dialog .m3-dialog__content:has(> .m3-tabs:first-child) ~ .m3-dialog__actions {
+  margin-block-start: var(--md-sys-spacing-4);
+}
+
+/* Target each component root directly because M3X resets --m3-*-bg there; :where() keeps nested rules winning. */
+:where(dialog.m3-dialog:not(.m3-dialog--fullscreen), .m3-sheet__panel) .m3-tabs {
+  --m3-tabs-bg: transparent;
+  --m3-tabs-divider: var(--md-sys-color-outline-variant);
+}
+
+:where(dialog.m3-dialog:not(.m3-dialog--fullscreen), .m3-sheet__panel) .m3-text-field {
   --m3-text-field-bg: var(--md-sys-color-surface-container-high);
+}
+
+:where(dialog.m3-dialog:not(.m3-dialog--fullscreen), .m3-sheet__panel) .m3-select {
   --m3-select-bg: var(--md-sys-color-surface-container-high);
-  --m3-tabs-bg: transparent;
 }
 
-.m3-sheet__panel {
+.m3-pane .m3-text-field,
+.m3-pane .m3-select {
   --m3-text-field-bg: var(--md-sys-color-surface-container-low);
   --m3-select-bg: var(--md-sys-color-surface-container-low);
-  --m3-tabs-bg: transparent;
 }
 
-.m3-pane {
-  --m3-text-field-bg: var(--md-sys-color-surface-container-low);
-  --m3-select-bg: var(--md-sys-color-surface-container-low);
+.m3-accordion .m3-text-field,
+.m3-accordion .m3-select {
+  --m3-text-field-bg: var(--md-sys-color-surface-container);
+  --m3-select-bg: var(--md-sys-color-surface-container);
+}
+
+.m3-button-group--connected {
+  --_bg-item-bg: var(--md-sys-color-surface-container);
+  --_bg-item-color: var(--md-sys-color-on-surface-variant);
+  --_bg-selected-bg: var(--md-sys-color-primary);
+  --_bg-selected-color: var(--md-sys-color-on-primary);
+}
+
+.m3-button-group--connected > .m3-button-group__item:is([aria-pressed="true"], [aria-checked="true"], .is-selected):focus-visible {
+  outline-color: var(--md-sys-color-on-primary);
 }
 
 .m3-toolbar__start:has(> #sessions-filter-chips) {
