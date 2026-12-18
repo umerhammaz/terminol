@@ -430,7 +430,8 @@ function boot(M3X) {
     for (const sec of qsa("section[data-route]")) sec.hidden = sec.dataset.route !== route;
     el("main-content")?.classList.toggle("term-main--console", route === "console");
     const titleEl = el("app-bar-title");
-    if (titleEl) titleEl.textContent = ROUTE_TITLES[route];
+    if (titleEl) titleEl.textContent = route === "console" ? ROUTE_TITLES[route] : "WebTerm Studio";
+    document.title = `${ROUTE_TITLES[route]} · WebTerm Studio`;
     syncNavControl("nav-rail", "navigation-rail", route);
     syncNavControl("mobile-nav", "navigation-bar", route);
     if (updateHash && location.hash !== `#${route}`) location.hash = `#${route}`;
@@ -496,16 +497,17 @@ function boot(M3X) {
   function refreshBridgeUI() {
     const connected = isConnected();
     const dot = el("hdr-connect-dot");
-    if (dot) {
-      dot.hidden = !connected;
-      dot.classList.toggle("is-connected", connected);
-    }
+    if (dot) dot.classList.toggle("is-connected", connected);
     const hdrBtn = el("hdr-connect-btn");
     if (hdrBtn) {
       const text = connected ? `Connected to ${state.hostLabel}` : "Bridge offline";
       hdrBtn.setAttribute("aria-label", text);
       hdrBtn.title = text;
+      hdrBtn.classList.toggle("m3-button--outlined", !connected);
+      hdrBtn.classList.toggle("m3-button--tonal", connected);
     }
+    const hdrLabel = el("hdr-connect-label");
+    if (hdrLabel) hdrLabel.textContent = connected ? "Connected" : "Offline";
     const badge = el("dash-status-badge");
     if (badge) {
       badge.textContent = connected ? `Connected · ${state.hostLabel}` : "Offline";

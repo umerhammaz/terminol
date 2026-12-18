@@ -5,6 +5,7 @@
   --term-empty-max: 440px;
   --term-port-w: 120px;
   --term-grow-min: 160px;
+  --term-search-min: 240px;
   --term-preview-h: 520px;
   --term-net-out-max: 320px;
   --term-editor-min: 360px;
@@ -23,6 +24,7 @@
 .m3-progress[hidden],
 .m3-text-field[hidden],
 .m3-button[hidden],
+.m3-app-bar__action[hidden],
 .m3-badge[hidden],
 .m3-tabs__panel[hidden],
 .m3-navigation-rail__badge[hidden],
@@ -179,6 +181,12 @@ section[data-route][hidden] {
   margin: auto;
 }
 
+.term-kpi,
+#telemetry-card {
+  --m3-card-bg: var(--md-sys-color-surface-container-low);
+  --m3-card-border: 1px solid var(--md-sys-color-outline-variant);
+}
+
 .term-kpi .m3-card__body {
   display: grid;
   gap: var(--md-sys-spacing-1);
@@ -323,14 +331,21 @@ section[data-route][hidden] {
   color: var(--md-sys-color-error);
 }
 
-.term-check-badge--pass {
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
+/* M3X defaults .m3-badge--tonal to error-container; keep inline status pills neutral unless flagged. */
+.m3-badge--text.m3-badge--tonal {
+  --m3-badge-bg: var(--md-sys-color-surface-container-high);
+  --m3-badge-fg: var(--md-sys-color-on-surface-variant);
 }
 
-.term-check-badge--fail {
-  background: var(--md-sys-color-error-container);
-  color: var(--md-sys-color-on-error-container);
+.m3-badge--text.m3-badge--primary,
+.m3-badge--text.term-check-badge--pass {
+  --m3-badge-bg: var(--md-sys-color-primary-container);
+  --m3-badge-fg: var(--md-sys-color-on-primary-container);
+}
+
+.m3-badge--text.term-check-badge--fail {
+  --m3-badge-bg: var(--md-sys-color-error-container);
+  --m3-badge-fg: var(--md-sys-color-on-error-container);
 }
 
 .term-row-actions {
@@ -411,20 +426,157 @@ section[data-route][hidden] {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.term-badge--error {
-  background: var(--md-sys-color-error-container);
-  color: var(--md-sys-color-on-error-container);
+.m3-badge--text.term-badge--error {
+  --m3-badge-bg: var(--md-sys-color-error-container);
+  --m3-badge-fg: var(--md-sys-color-on-error-container);
 }
 
-.term-badge--outlined {
+.m3-badge--text.term-badge--outlined {
   border: 1px solid var(--md-sys-color-outline-variant);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
+  --m3-badge-bg: transparent;
+  --m3-badge-fg: var(--md-sys-color-on-surface-variant);
+}
+
+.term-status-dot {
+  inline-size: var(--md-sys-spacing-2);
+  block-size: var(--md-sys-spacing-2);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-outline);
+  flex-shrink: 0;
+}
+
+.term-status-dot.is-connected {
+  background: var(--md-sys-color-primary);
 }
 
 .term-empty-row {
   color: var(--md-sys-color-on-surface-variant);
   justify-content: center;
+}
+
+html,
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+}
+
+.m3-shell__main > .m3-app-bar {
+  --m3-app-bar-bg: var(--md-sys-color-surface-container-low);
+  border-block-end: 1px solid var(--md-sys-color-outline-variant);
+  padding-inline: var(--md-sys-spacing-4);
+}
+
+.m3-layout-grid > .m3-page-header {
+  align-items: center;
+  margin-block-end: 0;
+}
+
+.m3-page-header__copy h1,
+.m3-page-header__copy p,
+.m3-stack > h2,
+.m3-stack > h3,
+.m3-stack > p {
+  margin: 0;
+}
+
+.m3-layout-grid .m3-banner {
+  min-block-size: var(--md-sys-touch-target);
+  padding: var(--md-sys-spacing-2) var(--md-sys-spacing-4);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+
+.m3-layout-grid .m3-banner__leading {
+  inline-size: var(--md-sys-spacing-8);
+  block-size: var(--md-sys-spacing-8);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.m3-table thead th {
+  background-color: var(--md-sys-color-surface-container-low);
+}
+
+.m3-table th:not([aria-sort="ascending"], [aria-sort="descending"]) .m3-table__sort-icon {
+  opacity: 0;
+}
+
+.m3-table th:not([aria-sort="ascending"], [aria-sort="descending"]) .m3-table__sort-btn:hover .m3-table__sort-icon,
+.m3-table th:not([aria-sort="ascending"], [aria-sort="descending"]) .m3-table__sort-btn:focus-visible .m3-table__sort-icon {
+  opacity: var(--term-action-rest-opacity);
+}
+
+.m3-table__cell--actions,
+.m3-table td:has(> .term-row-actions) {
+  inline-size: 1%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.m3-table__cell--actions {
+  padding-inline-end: var(--md-sys-spacing-4);
+}
+
+.m3-table__empty-cell {
+  padding-block: var(--md-sys-spacing-8);
+}
+
+.m3-tabs__panels {
+  padding-inline: 0;
+}
+
+/* Match floating outlined label notch and tab bar to elevated overlay/pane surfaces. */
+dialog.m3-dialog {
+  --m3-text-field-bg: var(--md-sys-color-surface-container-high);
+  --m3-select-bg: var(--md-sys-color-surface-container-high);
+  --m3-tabs-bg: transparent;
+}
+
+.m3-sheet__panel {
+  --m3-text-field-bg: var(--md-sys-color-surface-container-low);
+  --m3-select-bg: var(--md-sys-color-surface-container-low);
+  --m3-tabs-bg: transparent;
+}
+
+.m3-pane {
+  --m3-text-field-bg: var(--md-sys-color-surface-container-low);
+  --m3-select-bg: var(--md-sys-color-surface-container-low);
+}
+
+.m3-toolbar__start:has(> #sessions-filter-chips) {
+  display: contents;
+}
+
+#sessions-search-bar {
+  flex: 1 1 var(--term-search-min);
+}
+
+#sessions-filter-chips {
+  order: 1;
+  flex: 1 0 100%;
+}
+
+/* Enforce single nav chrome because .m3-navigation-bar overrides .m3-shell__bottom-nav in M3X. */
+@media (min-width: 600px) {
+  .m3-shell > .m3-shell__bottom-nav {
+    display: none;
+  }
+
+  .m3-shell__nav {
+    display: flex;
+    block-size: 100dvh;
+  }
+
+  .m3-shell__nav > .m3-navigation-rail {
+    block-size: 100%;
+    min-block-size: 100%;
+  }
+}
+
+@media (max-width: 599.98px) {
+  :root {
+    --m3-bottom-chrome-offset: var(--m3-nav-bar-height);
+  }
 }
 
 @media (max-width: 679px) {

@@ -68,10 +68,7 @@
         <div class="m3-app-bar__row">
           <span id="app-bar-title" class="m3-app-bar__title">WebTerm Studio</span>
           <div class="m3-app-bar__trailing">
-            <span class="m3-badge-anchor">
-              <button type="button" id="hdr-connect-btn" class="m3-app-bar__action m3-state-layer" data-m3-tooltip="Connect bridge" aria-label="Connect bridge"><svg class="m3-icon" aria-hidden="true"><use href="#i-link"/></svg></button>
-              <span id="hdr-connect-dot" class="m3-badge m3-badge--small" aria-hidden="true" hidden></span>
-            </span>
+            <button type="button" id="hdr-connect-btn" class="m3-button m3-button--outlined m3-button--xs" aria-label="Bridge offline"><span id="hdr-connect-dot" class="term-status-dot" aria-hidden="true"></span><span id="hdr-connect-label" class="m3-button__label">Offline</span></button>
             <button type="button" id="hdr-vault-btn" class="m3-app-bar__action m3-state-layer" data-m3-tooltip="Vault" aria-label="Vault security" hidden><svg class="m3-icon" aria-hidden="true"><use href="#i-lock"/></svg></button>
             <button type="button" id="hdr-settings-btn" class="m3-app-bar__action m3-state-layer m3-only-compact" aria-label="Settings"><svg class="m3-icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
           </div>
@@ -189,15 +186,15 @@
                 </div>
               </section>
 
-              <aside class="m3-pane m3-stack" aria-label="Bridge and host status">
+              <aside class="m3-stack" aria-label="Bridge and host status">
                 <article class="m3-card m3-card--outlined">
                   <header class="m3-card__header"><h2 class="m3-card__title">Quick Connect</h2></header>
                   <div class="m3-card__body">
                     <form id="quick-connect-form" class="m3-stack">
                       <input type="hidden" name="mode" value="local" />
                       <div id="qc-mode-group" class="m3-button-group m3-button-group--connected m3-button-group--full" role="radiogroup" aria-label="Bridge mode" data-selection="single">
-                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Direct Localhost</button>
-                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Cloudflare Tunnel</button>
+                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="true" data-value="local">Localhost</button>
+                        <button type="button" class="m3-button-group__item" role="radio" aria-checked="false" data-value="tunnel">Tunnel</button>
                       </div>
                       <div class="m3-text-field m3-text-field--outlined" data-m3-text-field><div class="m3-text-field__container"><div class="m3-text-field__field">
                         <input class="m3-text-field__input" id="qc-endpoint" name="endpoint" value="ws://127.0.0.1:7681/ws" autocomplete="off" placeholder=" " /><label class="m3-text-field__label" for="qc-endpoint">Bridge endpoint</label>
@@ -306,6 +303,7 @@
             <div id="files-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
               <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
               <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to browse host or SFTP files.</p></div>
+              <div class="m3-banner__actions"><button type="button" class="m3-button m3-button--text m3-banner__action" data-open-setup>Setup Guide</button></div>
             </div>
             <div class="m3-col-span-full m3-pane-layout m3-pane-layout--list-detail">
               <section id="files-dropzone" class="m3-pane m3-stack m3-stack--tight" aria-label="File browser">
@@ -365,6 +363,7 @@
             <div id="network-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
               <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
               <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to manage tunnels or run network tools.</p></div>
+              <div class="m3-banner__actions"><button type="button" class="m3-button m3-button--text m3-banner__action" data-open-setup>Setup Guide</button></div>
             </div>
             <div id="network-tabs" class="m3-col-span-full m3-tabs m3-tabs--secondary">
               <div class="m3-tabs__tablist" role="tablist" aria-label="Network sections">
@@ -376,7 +375,7 @@
               <div class="m3-tabs__panels">
                 <div id="panel-tunnels" class="m3-tabs__panel m3-stack" role="tabpanel" aria-labelledby="tab-net-tunnels">
                   <div class="m3-table-container m3-table-container--sticky" tabindex="0" role="region" aria-labelledby="tunnels-tbl-cap">
-                    <table id="tunnels-table" class="m3-table m3-table--sticky-header" data-m3-table>
+                    <table id="tunnels-table" class="m3-table m3-table--sticky-header m3-table--comfortable" data-m3-table>
                       <caption id="tunnels-tbl-cap" class="m3-table__caption m3-table__caption--sr-only">Configured SSH tunnels</caption>
                       <thead>
                         <tr>
@@ -532,9 +531,10 @@
             <div id="keys-offline-banner" class="m3-col-span-full m3-banner" role="region" aria-label="Bridge offline" hidden>
               <span class="m3-banner__leading" aria-hidden="true"><svg class="m3-icon" aria-hidden="true"><use href="#i-info"/></svg></span>
               <div class="m3-banner__content"><p class="m3-banner__message">Connect the bridge to scan ~/.ssh or generate keys.</p></div>
+              <div class="m3-banner__actions"><button type="button" class="m3-button m3-button--text m3-banner__action" data-open-setup>Setup Guide</button></div>
             </div>
             <div class="m3-col-span-full m3-table-container m3-table-container--sticky" tabindex="0" role="region" aria-labelledby="keys-tbl-cap">
-              <table id="keys-table" class="m3-table m3-table--sticky-header" data-m3-table>
+              <table id="keys-table" class="m3-table m3-table--sticky-header m3-table--comfortable" data-m3-table>
                 <caption id="keys-tbl-cap" class="m3-table__caption m3-table__caption--sr-only">Stored SSH keys</caption>
                 <thead>
                   <tr>
